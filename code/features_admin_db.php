@@ -26,7 +26,7 @@ require_once __DIR__ . "/common.php";
  * @return mixed either a feature's details in associative array or error message string on failure.
  */
 function db_get_feature_details_by_id($id) {
-    if (!ctype_digit($id)) {
+    if (positive_int($id) === null) {
         return false;
     }
 
@@ -37,19 +37,12 @@ function db_get_feature_details_by_id($id) {
     $query->bind_param(...$params);
     $query->execute();
     $query->bind_result($feature['name'], $feature['label'], $feature['show_in_lists'], $feature['is_tracked']);
-    $query->fetch();
-
-    if (!empty($db->error_list)) {
-        $err_msg = htmlspecialchars($db->error);
-        return "DB Error: {$err_msg}.";
-    }
-
+    $found = $query->fetch();
     $query->close();
     $db->close();
 
-    // Make sure that $feature isn't an empty set.  Return error message when an empty set.
-    $validate_feature = array_filter($feature, function($val) { return strlen($val) > 0; });
-    return !empty($validate_feature) ? $feature : "DB returned empty set during feature lookup.";
+    // Return error message when no feature has this ID.
+    return $found ? $feature : "DB returned empty set during feature lookup.";
 } // END function db_get_feature_details_by_id()
 
 /**
@@ -59,43 +52,59 @@ function db_get_feature_details_by_id($id) {
  *
  * @return string alert message to display.  Or empty string for no alert.
  */
+/**
+ * WHERE clause and ordering shared by the features view and "check/uncheck all",
+ * so that both always apply to the same rows.
+ *
+ * @return array [where clause, order by clause, list of bound parameters]
+ */
+function features_search_clause(string $search_token) : array {
+    if ($search_token === "") {
+        return array("", "ORDER BY `name` ASC", array());
+    }
+
+    // REGEXP is not utf8 safe, so we are using LIKE to pattern match.
+    // Wildcard chars ('%' and '_') and '\' need to be escaped.
+    $pattern = "%" . addcslashes($search_token, "%_\\") . "%";
+
+    // ORDER BY `label` IS NULL ensures that NULL cols are sorted last.
+    // This works because 0 (false) is lower than 1 (true).
+    return array("WHERE `name` LIKE ? OR `label` LIKE ?", "ORDER BY `label` IS NULL, `label` ASC, `name` ASC", array($pattern, $pattern));
+}
+
 function db_change_column() {
     clean_post();
 
     // validate
     switch (false) {
-    case isset($_POST['val']) && preg_match("/^[01]$/", $_POST['val']):
-    case isset($_POST['col']) && preg_match("/^show_in_lists$|^is_tracked$/", $_POST['col']):
-    case isset($_POST['page']) && ctype_digit($_POST['page']):
+    case isset($_POST['val']) && in_array($_POST['val'], array("0", "1"), true):
+    case isset($_POST['col']) && in_array($_POST['col'], array("show_in_lists", "is_tracked"), true):
+    case isset($_POST['page']) && positive_int($_POST['page']) !== null:
     case isset($_POST['search']):
         // Return to main form.  No DB process.
-        return "Validation failed for check/uncheck column";
+        return "Demande de cochage de colonne non valide";
     }
 
     // extract values from POST
     $col = $_POST['col'];
-    $val = $_POST['val'];
-    $page = intval($_POST['page']);
+    $val = (int) $_POST['val'];
+    $page = positive_int($_POST['page']);
     $search_token = $_POST['search'];
 
     $rows_per_page = ROWS_PER_PAGE;  // defined in common.php
     $first_row = ($page-1) * $rows_per_page;  // starting row, zero based.
 
-    if ($search_token !== "") {
-        $regexp = "WHERE `name` REGEXP ?";
-        $params = array("siii",  $search_token, $first_row, $rows_per_page, $val);
-    } else {
-        $regexp = "";
-        $params = array("iii", $first_row, $rows_per_page, $val);
-    }
+    list($where, $order_by, $params) = features_search_clause($search_token);
+    $types = str_repeat("s", count($params)) . "iii";
+    array_push($params, $first_row, $rows_per_page, $val);
 
     // DB query.
     $sql = <<<SQL
     UPDATE `features` f, (
         SELECT `id`
         FROM `features`
-        {$regexp}
-        ORDER BY `name` ASC
+        {$where}
+        {$order_by}
         LIMIT ?,?
     ) AS ftmp
     SET f.`{$col}`=?
@@ -103,23 +112,18 @@ function db_change_column() {
     SQL;
 
     db_connect($db);
-    $query = $db->prepare($sql);
-    if (is_bool($query)) {
-        return $db->error;
-    }
-    $query->bind_param(...$params);
-    $query->execute();
-
-    // result from query.
-    if (!empty($db->error_list)) {
-        $response_msg = "DB Error: {$db->error}.";
-    } else {
-        $response_msg = "OK";
+    try {
+        $query = $db->prepare($sql);
+        $query->bind_param($types, ...$params);
+        $query->execute();
+    } catch (mysqli_sql_exception $e) {
+        error_log($e->getMessage());
+        return "Erreur de base de données.";
     }
 
     $query->close();
     $db->close();
-    return $response_msg;
+    return "OK";
 } // END function db_change_column()
 
 /**
@@ -133,11 +137,11 @@ function db_change_single() {
     //validate
     clean_post();
     switch(false) {
-    case isset($_POST['id']) && ctype_digit($_POST['id']):
-    case isset($_POST['col']) && preg_match("/^show_in_lists$|^is_tracked$/", $_POST['col']):
-    case isset($_POST['state']) && preg_match("/^[01]$/", $_POST['state']):
+    case isset($_POST['id']) && positive_int($_POST['id']) !== null:
+    case isset($_POST['col']) && in_array($_POST['col'], array("show_in_lists", "is_tracked"), true):
+    case isset($_POST['state']) && in_array($_POST['state'], array("0", "1"), true):
         // Return to main form.  No DB process.
-        return "Validation failed for checkbox toggle.";
+        return "Demande de cochage non valide.";
     }
 
     $id = $_POST['id'];
@@ -148,14 +152,14 @@ function db_change_single() {
     $params = array("ii", $new_state, $id);
 
     db_connect($db);
-    $query = $db->prepare($sql);
-    $query->bind_param(...$params);
-    $query->execute();
-
-    if (!empty($db->error_list)) {
-        $response_msg = "DB Error: {$db->error}.";
-    } else {
+    try {
+        $query = $db->prepare($sql);
+        $query->bind_param(...$params);
+        $query->execute();
         $response_msg = "OK";  // indicate success.
+    } catch (mysqli_sql_exception $e) {
+        error_log($e->getMessage());
+        return "Erreur de base de données.";
     }
 
     $query->close();
@@ -171,20 +175,20 @@ function db_change_single() {
 function db_edit_feature() {
     // Validate and set.
     clean_post();
-    $id = isset($_POST['id']) ? $_POST['id'] : null;
-    $name = isset($_POST['name']) ? htmlspecialchars($_POST['name']) : null;
-    $label = isset($_POST['label']) && !empty($_POST['label']) ? htmlspecialchars($_POST['label']) : null;
-    $show_in_lists = isset($_POST['show_in_lists']) && ($_POST['show_in_lists'] === "on" || $_POST['show_in_lists'] === true) ? 1 : 0;
-    $is_tracked = isset($_POST['is_tracked']) && ($_POST['is_tracked'] === "on" || $_POST['is_tracked'] === true) ? 1 : 0;
+    $id = input_string($_POST, 'id');
+    $name = input_string($_POST, 'name');
+    $label = input_string($_POST, 'label') !== "" ? input_string($_POST, 'label') : null;
+    $show_in_lists = input_string($_POST, 'show_in_lists') === "on" ? 1 : 0;
+    $is_tracked = input_string($_POST, 'is_tracked') === "on" ? 1 : 0;
 
     // Further validate.  On error, stop and return error message.
     switch(false) {
     // $id must be all numbers or the word "new"
-    case preg_match("/^\d+$|^new$/", $id):
-        return array('msg'=>"Invalid feature ID \"{$id}\"", 'lvl'=>"failure");
+    case $id === "new" || positive_int($id) !== null:
+        return array('msg'=>"Identifiant de fonctionnalité non valide \"" . h($id) . "\"", 'lvl'=>"failure");
     // $name cannot be blank
-    case !empty($name):
-        return array('msg'=>"Feature name cannot be blank", 'lvl'=>"failure");
+    case $name !== "":
+        return array('msg'=>"Le nom de la fonctionnalité est obligatoire", 'lvl'=>"failure");
     }
     // $label can be blank.
     // END error check
@@ -193,27 +197,28 @@ function db_edit_feature() {
         // Adding a new server
         $sql = "INSERT INTO `features` (`name`, `label`, `show_in_lists`, `is_tracked`) VALUES (?, ?, ?, ?)";
         $params = array("ssii", $name, $label, $show_in_lists, $is_tracked);
-        $op = "added";
+        $op = "ajoutée";
     } else {
         // Editing an existing server
         $sql = "UPDATE `features` SET `name`=?, `label`=?, `show_in_lists`=?, `is_tracked`=? WHERE `ID`=?";
         $params = array("ssiii", $name, $label, $show_in_lists, $is_tracked, $id);
-        $op = "updated";
+        $op = "mise à jour";
     }
 
     db_connect($db);
-    $query = $db->prepare($sql);
-    $query->bind_param(...$params);
-    $query->execute();
-
-    if (empty($db->error_list)) {
-        if (!empty($label)) $label = " ({$label})";
-        $response_msg = array('msg' => "{$name}{$label} successfully {$op}.", 'lvl' => "success");
-    } else {
-        $response_msg = array('msg' => "(${name}) DB Error: {$db->error}.", 'lvl' => "failure");
+    $safe_name = h($name);
+    try {
+        $query = $db->prepare($sql);
+        $query->bind_param(...$params);
+        $query->execute();
+        $query->close();
+        $safe_label = $label !== null ? " (" . h($label) . ")" : "";
+        $response_msg = array('msg' => "{$safe_name}{$safe_label} : fonctionnalité {$op}.", 'lvl' => "success");
+    } catch (mysqli_sql_exception $e) {
+        error_log($e->getMessage());
+        $response_msg = array('msg' => "({$safe_name}) Erreur de base de données.  Vérifiez que le nom est unique et pas trop long.", 'lvl' => "failure");
     }
 
-    $query->close();
     $db->close();
 
     return $response_msg;
@@ -229,28 +234,28 @@ function db_delete_feature() {
     clean_post();
     switch (false) {
     case isset($_POST['name']):
-    case isset($_POST['id']) && ctype_digit($_POST['id']):
+    case isset($_POST['id']) && positive_int($_POST['id']) !== null:
         // Do not process
-        return array('msg' => "Request to delete a feature has failed validation.", 'lvl' => "failure");
+        return array('msg' => "Demande de suppression non valide.", 'lvl' => "failure");
     }
 
-    $name = htmlspecialchars($_POST['name']);
+    $name = h($_POST['name']);
     $id = $_POST['id'];
 
     db_connect($db);
     $sql = "DELETE FROM `features` WHERE `id`=?";
     $params = array("i", $id);
-    $query = $db->prepare($sql);
-    $query->bind_param(...$params);
-    $query->execute();
-
-    if (empty($db->error_list)) {
-        $response_msg = array('msg' => "Successfully deleted {$name}", 'lvl' => "success");
-    } else {
-        $response_msg = array('msg' => "({$name}) DB Error: {$db->error}.", 'lvl' => "failure");
+    try {
+        $query = $db->prepare($sql);
+        $query->bind_param(...$params);
+        $query->execute();
+        $query->close();
+        $response_msg = array('msg' => "{$name} supprimée", 'lvl' => "success");
+    } catch (mysqli_sql_exception $e) {
+        error_log($e->getMessage());
+        $response_msg = array('msg' => "({$name}) Erreur de base de données.", 'lvl' => "failure");
     }
 
-    $query->close();
     $db->close();
 
     return $response_msg;
@@ -272,23 +277,10 @@ function db_get_page_data($page, $search_token="") {
     $results = array();
 
     // Used in 'feature_list' query.  Constrain query by search token or select entire table.
-    if ($search_token === "") {
-        $where = "";
-        $order_by = "ORDER BY `name` ASC";
-        $params['feature_list'] = array("ii", $first_row, $rows_per_page);
-        $params['feature_count'] = null;
-    } else {
-        // REGEXP is not utf8 safe, so we are using LIKE to pattern match.
-        // Wildcard chars ('%' and '_') and '\' need to be escaped.
-        $search_token = preg_replace("/(%|_|\\\)/u", '\\\$0', $search_token); // escaping chars.
-        $search_token = "%{$search_token}%"; // adding wildcards to complete search pattern.
-        $where = "WHERE `name` LIKE ? OR `label` LIKE ?";
-        // ORDER BY `label` IS NULL ensures that NULL cols are sorted last.
-        // This works because 0 (false) is lower than 1 (true).
-        $order_by = "ORDER BY `label` IS NULL, `label` ASC, `name` ASC";
-        $params['feature_list'] = array ("ssii", $search_token, $search_token, $first_row, $rows_per_page);
-        $params['feature_count'] = array("ss", $search_token, $search_token);
-    }
+    list($where, $order_by, $search) = features_search_clause($search_token);
+    $types = str_repeat("s", count($search));
+    $params['feature_list'] = array($types . "ii", ...$search, ...array($first_row, $rows_per_page));
+    $params['feature_count'] = empty($search) ? null : array($types, ...$search);
 
     // Query to get current page of features
     $sql['feature_list'] = <<<SQL
@@ -327,7 +319,7 @@ function db_get_page_data($page, $search_token="") {
 
     $total_pages = intval(ceil($r_count / $rows_per_page));
 
-    $alert = !empty($db->error_list) ? "DB Error: {$db->error}." : "";
+    $alert = "";  // mysqli throws an exception on errors.
 
     $query->close();
     $db->close();

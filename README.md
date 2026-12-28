@@ -1,111 +1,381 @@
-## Overview
-The phpLicenseWatcher software is designed to monitor and manage software license servers efficiently. It provides a comprehensive overview of the health of one or more license servers, ensuring that administrators can easily check which licenses are being used and identify the current users.
-To help administrators analyze trends, the software offers charts of historical license usage, providing valuable insights into license utilization over time. This helps organizations reduce software licensing costs through better management and timely renewals.
+# PHP License Watcher
 
-## Key features
+Supervision des serveurs de licences FlexLM (`lmutil`) et Mathematica (`monitorlm`) : état des serveurs, occupation des licences, utilisateurs, historique, dates d'expiration et alertes par courriel.
 
-* Shows the health of one or more license servers
-* Checks which licenses are being used and displays who is currently using them
-* Gets a list of licenses, their expiration date and the number of days to expiration
-* E-mails alerts of licenses that will expire within certain time period ie. within next 10 days.
-* Provides charts of historical license usage
+Ce dépôt est une version mise à jour pour **PHP 8.4**, sécurisée, avec une interface en français qui ne charge **aucune ressource sur Internet**. Documentation d'origine et installation sous Linux : [README.en.md](README.en.md).
 
-> [!WARNING]  
-> Version 2.4.251216 introduces a breaking change to the folder structure and urls.  We have resisted making this change for years but the root folder was becoming too cluttered and security best practices encourage placing most php code files outside the web root.  As such we have made the following changes.
-> * A sub folder named "web" now contains the web root.  Your server should be configured to serve this folder.  ie. /var/www/phplm/web instead of /var/www/phplm.
-> * Additionally all admin interface file are in a "admin" folder to make it easier for those that prefer different permissions on this part of the system.
-> * The license_util.php , license_cache.php, license_alert.php files have been moved into web/admin/ so your cron jobs will need to be updated.
+## Sommaire
 
-> [!IMPORTANT]  
-> We are soliciting feedback on what features or improvements would be of interest to users of this software.  We are particularily curious of any installation, or initial use challenges you may have faced as a primary goal is to make initial install as simple as possible.
-> Please open an issue to provide feedback.
+1. [Prérequis](#1-prérequis)
+2. [Installer WampServer](#2-installer-wampserver)
+3. [Copier l'application](#3-copier-lapplication)
+4. [Régler PHP](#4-régler-php)
+5. [Créer la base de données](#5-créer-la-base-de-données)
+6. [Configurer l'application](#6-configurer-lapplication)
+7. [Mettre le site en ligne](#7-mettre-le-site-en-ligne)
+8. [Créer les tâches périodiques](#8-créer-les-tâches-périodiques)
+9. [Premiers réglages dans l'interface](#9-premiers-réglages-dans-linterface)
+10. [Alertes par courriel](#10-alertes-par-courriel)
+11. [Sauvegarde, mise à jour, désinstallation](#11-sauvegarde-mise-à-jour-désinstallation)
+12. [Dépannage](#12-dépannage)
 
-## Limitations
+## 1. Prérequis
 
-   Currently FlexLM and MathLM (Mathematica) servers are supported.  If you are interested in support for additional vendors please open a new issue.  Software vendor must provide a linux command line tool, or API that allows querying current license usage.
+| Élément | Version |
+|---|---|
+| Système | Windows Server 2025 (64 bits) |
+| WampServer | **3.4.3, 64 bits** |
+| PHP (fourni par WampServer) | **8.4.28** (minimum 8.4.27 : les versions antérieures ont des failles critiques) |
+| Apache (fourni) | 2.4.71 |
+| MariaDB (fournie) | 11.4.14 |
 
-## Requirements
+Rien d'autre n'est à installer : PHPMailer, jQuery et Chart.js sont inclus dans ce dépôt.
 
-* Web server capable of running PHP
-* MySQL compatible database
-* FlexLM lmutil binary for the OS you are running the web server on.
+Il faut aussi, propres à votre site :
 
-## Installation process
-1. Retrieve required packages for your OS/distribution.  Any Linux distribution should work however we develop against Ubuntu.
-   * Apache2
-   * PHP 8 or higher (7.3 and up probably still work, but are not recommended)
-   * [https://getcomposer.org](Composer) for PHP package management
-   * MySQL-server, MySQL-client, PHP MySQL Extension
-   * You need the Linux Standard Base (LSB) to run Linux-precompiled FlexLM binaries.
+- les programmes `lmutil.exe` (FlexLM) et/ou `monitorlm.exe` (Mathematica), fournis avec les logiciels sous licence ou leur serveur de licences ;
+- un compte administrateur sur le serveur ;
+- un nom DNS pour le site. Ce guide utilise `licences.example.local` : **remplacez-le partout** par le vôtre.
 
-   For example, using Ubuntu 20.04:
-   ```
-   sudo apt install apache2 php mysql-server mysql-client php-mysql lsb composer
-   ```
-2. Clone repository locally using git
-   ```
-   git clone https://github.com/phpLicenseWatcher/phpLicenseWatcher.git /var/www/html/
-   ```
-3. Install the monitoring binaries for the vendors you wish to monitor.  Recommended location is /opt/lmtools/ . These should have come from the vendor with the software you are looking to monitor.  The FlexLM lmtuil from any of the vendors will work with others.
+Toutes les commandes se tapent dans **PowerShell ouvert en tant qu'administrateur**.
+
+Arborescence utilisée :
 
 ```
-   mkdir /opt/lmtools/
-
-   #copy the FlexLM (lmutil) and/or Mathematica (monitorlm) Linux binary files to this folder.
-  
-   #Make sure they have the execute permission set
-   chmod +x /opt/lmtools/*
+C:\wamp64          WampServer
+C:\phplw\app       ce dépôt
+C:\phplw\lmtools   lmutil.exe, monitorlm.exe
+C:\phplw\tls       certificat HTTPS
+C:\phplw\logs      journaux
+C:\phplw\cache     dates d'expiration collectées
+C:\phplw\backup    sauvegardes
 ```
 
-5. Create the database
-   ```
-   mysqladmin create licenses
-   mysql -f licenses < phplicensewatcher.sql
-   ```
-6. Rename "sample-config.php" to "config.php" and set the proper values for your site, typically just the database username, and password.  Brief instructions are provided within the file as code comments.
+## 2. Installer WampServer
 
-7. Setup cron to run scheduled tasks
-   ```
-   0,10,20,30,40,50 * * * * php /var/www/html/web/admin/license_util.php >> /dev/null
-   15 0 * * 1  php /var/www/html/web/admin/license_cache.php >> /dev/null
-   0 6 * * 1 php /var/www/html/web/admin/license_alert.php >> /dev/null
-   ```
-8. You should use your web server's built in capabilities to password protect your site.  See some example configurations in our [https://github.com/phpLicenseWatcher/phpLicenseWatcher/wiki/Example-Apache-Configurations](example apache configurations wiki page).
-9. Install PHP packages using composer.
+1. Téléchargez l'installateur complet **WampServer 3.4.3 64 bits** depuis <https://wampserver.aviatechno.net>.
+2. Installez d'abord les redistribuables Microsoft Visual C++ demandés par l'installateur.
+3. Installez WampServer dans `C:\wamp64`. Choisissez **MariaDB** (MySQL est inutile).
+4. Lancez WampServer : l'icône près de l'horloge doit devenir **verte**.
+5. Icône WampServer > **PHP** > **Version** : sélectionnez **8.4.28**.
+6. Icône WampServer > **MariaDB** : notez le **port** (3306 ou 3307). S'il diffère de 3306, il faudra l'indiquer à l'étape 6.
+
+Si un autre programme occupe le port 80 (par exemple IIS), arrêtez-le : `Stop-Service W3SVC; Set-Service W3SVC -StartupType Disabled`.
+
+WampServer est conçu pour le développement : réservez ce serveur au réseau interne, **ne l'exposez pas sur Internet** (les pages affichent des noms d'utilisateurs et de postes), et maintenez-le à jour.
+
+## 3. Copier l'application
+
+1. Téléchargez le dépôt : <https://github.com/jbilloue/phpLicenseWatcher/archive/refs/heads/master.zip>.
+2. Débloquez l'archive, puis décompressez-la (adaptez le chemin de téléchargement) :
+
+```powershell
+Unblock-File "$HOME\Downloads\phpLicenseWatcher-master.zip"
+Expand-Archive "$HOME\Downloads\phpLicenseWatcher-master.zip" C:\phplw
+Rename-Item C:\phplw\phpLicenseWatcher-master app
+New-Item -ItemType Directory -Force C:\phplw\lmtools, C:\phplw\tls, C:\phplw\logs, C:\phplw\cache, C:\phplw\backup
 ```
-cd /var/html/www/
-composer install
+
+3. Copiez `lmutil.exe` (et `monitorlm.exe`) dans `C:\phplw\lmtools`.
+
+N'installez pas l'application dans `C:\wamp64\www` : le site par défaut l'exposerait.
+
+## 4. Régler PHP
+
+Deux fichiers se trouvent dans `C:\wamp64\bin\php\php8.4.28\` :
+
+- `php.ini`, utilisé par les tâches périodiques ;
+- `phpForApache.ini`, utilisé par le site web.
+
+Ouvrez-les avec le Bloc-notes et vérifiez, **dans les deux** (retirez le `;` en début de ligne si besoin) :
+
+```ini
+extension=mysqli
+extension=openssl
+extension=mbstring
+date.timezone = "Europe/Paris"
 ```
-9. Navigate to page `check_installation.php` under the admin table to check for possible installation issues.
 
-### What is "LM Default Usage Reporting"?
-FlexLM documentation states that FlexLM should report license usage based on licenses checked out by users, only.
-However, our internal FlexLM systems were also including reserved (but not in use) licenses in that count.
+Dans `phpForApache.ini` uniquement :
 
-* When set `true`, PHP License Watcher will accept FlexLM's usage report as is.  This is the original behavior for PHP License Watcher (up to build 220503).
-* When set `false`, PHP License Watcher will do its own count of licenses in use, based on identified users of the license, and record/report that value.
-* This value is set on a per server basis.  It is found through server administration.
-* For Mathematica, this value is set `true` and should not be changed.
+```ini
+display_errors = Off
+log_errors = On
+expose_php = Off
+```
 
-### Crontab details
+## 5. Créer la base de données
 
-There are CLI scripts that need to be executed on a regular basis ie. license_util.php and license_cache.php.
+```powershell
+cd C:\wamp64\bin\mariadb\mariadb11.4.14\bin
+```
 
-* License_util.php is used to get current license usage. It should be run periodically throughout the day every 10 minutes.
-* License_cache.php stores the total number of available licenses on particular day. This script is necessary because you may have temporary keys that may expire on a particular day and you want to capture that. It should be run once a day preferably soon after the midnight after which license server should invalidate all the expired keys.
-* license_alert.php checks for expiring licenses and emails admins.  We run once a week.
+Ajoutez `-P 3307` (ou votre port) aux commandes `mariadb.exe` et `mariadb-dump.exe` de ce guide si le port n'est pas 3306.
 
+1. **Mot de passe de `root`** (vide par défaut ; à la demande du mot de passe actuel, appuyez sur Entrée) :
 
-## Example Screenshots
-![Alt text](https://github.com/phpLicenseWatcher/phpLicenseWatcher/raw/assets/screenshot1.png?raw=true "List of license servers")
-![Alt text](https://github.com/phpLicenseWatcher/phpLicenseWatcher/raw/assets/screenshot2.png?raw=true "List of features and licenses in use")
-![Alt text](https://github.com/phpLicenseWatcher/phpLicenseWatcher/raw/assets/screenshot3.png?raw=true "License usage statistics")
-![Alt text](https://github.com/phpLicenseWatcher/phpLicenseWatcher/raw/assets/screenshot4.png?raw=true "License usage statistics")
+```powershell
+.\mariadb.exe -u root -p -e "ALTER USER 'root'@'localhost' IDENTIFIED BY 'MOT_DE_PASSE_ROOT';"
+```
 
+2. **Compte de l'application.** Ouvrez `C:\phplw\app\scripts\windows\create-database-user.sql`, remplacez les deux `CHANGE_ME` par un mot de passe fort, enregistrez, puis :
 
-## Warning
+```powershell
+.\mariadb.exe -u root -p -e "source C:/phplw/app/scripts/windows/create-database-user.sql"
+```
 
-   There is no warranty on this package.  We wrote this system to help keep tabs on our FlexLM servers.  We are not FlexLM developers and base this system on using the publicly available commands such as lmstat, lmdiag.
-   This may not work for you.  No specific platform is targeted, but development and testing is primarily done with Ubuntu Server 20.04 LTS.
+3. **Tables** (première installation uniquement : cette commande **efface** les tables existantes) :
 
-   Please do not run phplicensewatcher on a publicly available Internet server because it has not been audited to make sure it is secure.  It likely isn't. You have been warned.
+```powershell
+.\mariadb.exe -u root -p licenses -e "source C:/phplw/app/database/phplicensewatcher.maria.sql"
+```
+
+4. Remettez `CHANGE_ME` dans le fichier SQL, pour ne pas y laisser le mot de passe.
+
+## 6. Configurer l'application
+
+```powershell
+Copy-Item C:\phplw\app\sample-config.php C:\phplw\app\config.php
+notepad C:\phplw\app\config.php
+```
+
+Modifiez ces lignes (barres obliques `/` dans les chemins) :
+
+```php
+$lmutil_binary="C:/phplw/lmtools/lmutil.exe";
+$monitorlm_binary="C:/phplw/lmtools/monitorlm.exe";   // seulement pour Mathematica
+$cache_dir="C:/phplw/cache/";
+
+$db_hostname="127.0.0.1";          // "127.0.0.1:3307" si le port est 3307
+$db_username="phplw";
+$db_password="le mot de passe choisi à l'étape 5";
+$db_database="licenses";
+
+$collection_interval=10;           // minutes entre deux collectes
+$obfuscation_key="une longue chaîne aléatoire";
+$debug=0;
+```
+
+Pour obtenir une chaîne aléatoire : `[guid]::NewGuid().ToString('N')`.
+
+Autres réglages utiles :
+
+| Variable | Effet |
+|---|---|
+| `$lead_time` | Nombre de jours avant expiration à partir duquel une licence est signalée |
+| `$license_details_show_user`, `$license_details_show_computer` | `Visibility::Show`, `Hide` (masqué) ou `Obfuscate` (pseudonymisé) |
+| `$admin_users` | Limite l'administration à certains comptes, par exemple `array("admin")` |
+| `$admin_auth_required` | Laissez `true` |
+
+## 7. Mettre le site en ligne
+
+### 7.1 Certificat HTTPS
+
+Avec un certificat délivré par votre autorité (DSI), copiez-le sous `C:\phplw\tls\server.crt` et sa clé sous `C:\phplw\tls\server.key`, puis passez au 7.2.
+
+Sinon, créez un certificat auto-signé. Remplacez d'abord le nom (2 fois) dans `C:\phplw\app\scripts\windows\certificate.cnf`, puis :
+
+```powershell
+C:\wamp64\bin\apache\apache2.4.71\bin\openssl.exe req -x509 -newkey rsa:2048 -nodes -days 825 -config C:\phplw\app\scripts\windows\certificate.cnf -keyout C:\phplw\tls\server.key -out C:\phplw\tls\server.crt
+```
+
+Pour éviter l'avertissement du navigateur, importez `server.crt` (jamais la clé) sur les postes clients, dans les « Autorités de certification racines de confiance » (à la main ou par GPO).
+
+### 7.2 Compte d'accès à l'administration
+
+```powershell
+C:\wamp64\bin\apache\apache2.4.71\bin\htpasswd.exe -B -c C:\phplw\phplw.htpasswd admin
+```
+
+Pour ajouter un autre compte, relancez la commande **sans `-c`**.
+
+### 7.3 Apache
+
+1. Ouvrez `C:\wamp64\bin\apache\apache2.4.71\conf\httpd.conf` :
+   - retirez le `#` devant `LoadModule ssl_module` et `LoadModule socache_shmcb_module` ;
+   - après les lignes `Listen` existantes, ajoutez `Listen 443`.
+2. Ouvrez `C:\wamp64\bin\apache\apache2.4.71\conf\extra\httpd-vhosts.conf` et ajoutez **à la fin** tout le contenu de `C:\phplw\app\scripts\windows\phplw-vhost.conf`.
+3. Dans le texte ajouté, adaptez :
+   - `licences.example.local` (lignes `ServerName` et `Redirect`) ;
+   - les lignes `Require ip` : indiquez **les plages d'adresses de votre réseau**. Les valeurs fournies (`192.168.0.0/16`, `10.0.0.0/8`) ne conviennent pas si vos postes ont des adresses publiques.
+4. Vérifiez la syntaxe, puis redémarrez :
+
+```powershell
+C:\wamp64\bin\apache\apache2.4.71\bin\httpd.exe -t
+Restart-Service wampapache64
+```
+
+La première commande doit répondre `Syntax OK`.
+
+### 7.4 Démarrage automatique et pare-feu
+
+```powershell
+Get-Service wamp*
+Set-Service wampapache64  -StartupType Automatic
+Set-Service wampmariadb64 -StartupType Automatic
+New-NetFirewallRule -DisplayName "phpLicenseWatcher" -Direction Inbound -Protocol TCP -LocalPort 80,443 -Action Allow -Profile Domain,Private
+```
+
+Utilisez les noms de services affichés par la première commande s'ils diffèrent. Si le réseau du serveur est classé « Public » (`Get-NetConnectionProfile`), ajoutez `Public` au paramètre `-Profile`.
+
+### 7.5 Nom DNS
+
+Demandez un enregistrement DNS pointant `licences.example.local` vers l'adresse du serveur. Pour un essai, ajoutez sur un poste client, dans `C:\Windows\System32\drivers\etc\hosts` : `adresse_du_serveur  licences.example.local`.
+
+### 7.6 Contrôle
+
+Depuis un poste du réseau, ouvrez `https://licences.example.local/admin/check_installation.php` et connectez-vous avec le compte créé au 7.2. Toutes les lignes doivent indiquer **OK** (la ligne `monitorlm` peut être en échec si vous n'avez pas Mathematica).
+
+## 8. Créer les tâches périodiques
+
+Sous Windows, le Planificateur de tâches remplace `cron`.
+
+| Tâche | Script | Fréquence | Rôle |
+|---|---|---|---|
+| `Usage` | `license_util.php` | toutes les 10 minutes | état des serveurs, utilisation, dates d'expiration |
+| `Cache` | `license_cache.php` | chaque jour à 00 h 15 | nombre de licences disponibles |
+| `Alert` | `license_alert.php` | chaque lundi à 06 h 00 | courriel d'alerte d'expiration |
+
+### 8.1 Méthode automatique (recommandée)
+
+```powershell
+cd C:\phplw\app\scripts\windows
+powershell -ExecutionPolicy Bypass -File .\check-prerequisites.ps1 -PhpDir C:\wamp64\bin\php\php8.4.28
+powershell -ExecutionPolicy Bypass -File .\install-tasks.ps1 -PhpDir C:\wamp64\bin\php\php8.4.28
+```
+
+Le premier script contrôle l'installation sans rien modifier. Le second :
+
+- réserve `C:\phplw` aux administrateurs, à SYSTEM et à SERVICE LOCAL (qui peut écrire dans `logs` et `cache`) ;
+- crée les trois tâches dans le dossier `\phpLicenseWatcher\`, exécutées par SERVICE LOCAL, même sans session ouverte.
+
+Si `$collection_interval` n'est pas 10, ajoutez `-Interval N`.
+
+Lancez tout de suite les deux premières collectes :
+
+```powershell
+Start-ScheduledTask -TaskPath '\phpLicenseWatcher\' -TaskName Usage
+Start-Sleep 30
+Start-ScheduledTask -TaskPath '\phpLicenseWatcher\' -TaskName Cache
+Start-Sleep 30
+Start-ScheduledTask -TaskPath '\phpLicenseWatcher\' -TaskName Usage
+Get-Content C:\phplw\logs\license_util.log -Tail 10
+```
+
+Chaque exécution doit être notée `exit=0`. La première collecte crée les fonctionnalités, `Cache` enregistre leur nombre de licences.
+
+Apache installé par WampServer s'exécute sous SYSTEM et conserve donc ses accès. Si vous lui avez donné un autre compte, accordez-lui la lecture de `C:\phplw` et l'écriture dans `C:\phplw\logs`.
+
+### 8.2 Méthode manuelle (si les scripts sont bloqués)
+
+Ouvrez `taskschd.msc`, puis **Créer une tâche…** (et non « tâche de base ») pour chacune des trois :
+
+| Onglet | Réglage |
+|---|---|
+| Général | Nom `Usage` ; **Modifier l'utilisateur** > `SERVICE LOCAL` (`LOCAL SERVICE`) |
+| Déclencheurs | `Usage` : une fois, à 00:00, répéter toutes les 10 minutes, durée illimitée. `Cache` : tous les jours à 00:15. `Alert` : chaque lundi à 06:00 |
+| Actions | Programme : `C:\wamp64\bin\php\php8.4.28\php.exe` ; arguments : `C:\phplw\app\web\admin\license_util.php` (ou `license_cache.php`, `license_alert.php`) |
+| Paramètres | « Exécuter dès que possible si un démarrage planifié est manqué » ; arrêter après 30 minutes ; ne pas démarrer une nouvelle instance |
+
+Donnez ensuite les droits d'écriture à la tâche :
+
+```powershell
+icacls C:\phplw\cache /grant "*S-1-5-19:(OI)(CI)M"
+```
+
+Avec cette méthode, il n'y a pas de journal dans `C:\phplw\logs`, et les droits de `C:\phplw` ne sont pas restreints : par défaut, tout utilisateur local peut alors y lire `config.php`. Restreignez-les :
+
+```powershell
+icacls C:\phplw /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-19:(OI)(CI)RX"
+```
+
+## 9. Premiers réglages dans l'interface
+
+1. **Administration > Serveurs > Nouveau serveur** : nom au format `port@machine` (par exemple `27000@lic-serveur`), libellé, type (flexlm ou mathematica), « Serveur actif ».
+2. Lancez la tâche `Usage` (ou attendez 10 minutes), puis `Cache`, puis `Usage`.
+3. **Administration > Fonctionnalités** : choisissez celles à afficher et à suivre.
+
+La **Vue d'ensemble** indique l'état de chaque serveur :
+
+| Pictogramme | Signification |
+|---|---|
+| Rond vert avec coche | En ligne |
+| Triangle orange | Démon vendeur arrêté |
+| Octogone rouge avec croix | Hors ligne |
+| Rond gris avec « ? » | Pas encore interrogé |
+| Rond gris avec horloge | Données anciennes : la tâche `Usage` ne tourne plus |
+
+Les chiffres de cette page proviennent de la dernière collecte. La liste des utilisateurs d'un serveur (lien « Utilisateurs ») est interrogée en direct.
+
+Si le serveur de licences a un pare-feu, autorisez depuis ce serveur le port de `lmgrd` **et** celui du démon vendeur.
+
+## 10. Alertes par courriel
+
+Dans `config.php` :
+
+```php
+$smtp_host="smtp.example.org";
+$smtp_port="587";
+$smtp_tls="starttls";          // "smtps" (port 465), "starttls" (587) ou "none" (sans chiffrement ni authentification)
+$smtp_login="compte";
+$smtp_password="mot de passe";
+$notify_address="destinataire@example.org";
+$reply_address="expediteur@example.org";
+$send_email_notifications=1;
+```
+
+Envoi d'un message d'essai :
+
+```powershell
+C:\wamp64\bin\php\php8.4.28\php.exe C:\phplw\app\web\admin\license_alert.php --test
+```
+
+En cas d'erreur de certificat, indiquez dans `php.ini` un fichier d'autorités de certification : `openssl.cafile="C:/phplw/tls/cacert.pem"`.
+
+## 11. Sauvegarde, mise à jour, désinstallation
+
+**Sauvegarde** (base et configuration) :
+
+```powershell
+C:\wamp64\bin\mariadb\mariadb11.4.14\bin\mariadb-dump.exe -u root -p --single-transaction -r C:\phplw\backup\licenses.sql licenses
+Copy-Item C:\phplw\app\config.php, C:\phplw\phplw.htpasswd C:\phplw\backup\
+```
+
+**Mise à jour** :
+
+1. Sauvegardez, puis suspendez les tâches : `Get-ScheduledTask -TaskPath '\phpLicenseWatcher\' | Disable-ScheduledTask`.
+2. Renommez `C:\phplw\app` en `app.ancien`, installez la nouvelle version comme à l'étape 3, recopiez-y `config.php`.
+3. Relancez `install-tasks.ps1` (étape 8.1) : il réactive les tâches.
+
+Depuis une version d'origine du logiciel, appliquez d'abord les fichiers manquants de `database\migrations\`.
+
+**Après un changement de version de PHP ou d'Apache** dans WampServer : reprenez l'étape 4, adaptez les chemins et relancez `install-tasks.ps1` avec le nouveau `-PhpDir`.
+
+**Désinstallation** :
+
+```powershell
+Get-ScheduledTask -TaskPath '\phpLicenseWatcher\' | Unregister-ScheduledTask -Confirm:$false
+Remove-NetFirewallRule -DisplayName "phpLicenseWatcher"
+```
+
+Retirez ensuite le bloc ajouté dans `httpd-vhosts.conf`, supprimez la base `licenses` et le dossier `C:\phplw`.
+
+## 12. Dépannage
+
+| Symptôme | À vérifier |
+|---|---|
+| L'icône WampServer reste orange | Un service n'a pas démarré : port 80 ou 443 déjà pris, ou erreur signalée par `httpd.exe -t` |
+| Page inaccessible depuis un poste | Pare-feu (7.4), DNS (7.5), plages `Require ip` (7.3) |
+| `403` sur l'administration | Fichier `phplw.htpasswd`, comptes listés dans `$admin_users` |
+| Erreur de base de données | Port et mot de passe dans `config.php`, service MariaDB démarré |
+| `Access denied` pour `phplw` après une réinstallation | Le compte existait déjà et garde son ancien mot de passe : `ALTER USER 'phplw'@'localhost' IDENTIFIED BY '…';` (idem pour `'phplw'@'127.0.0.1'`) |
+| Tous les serveurs « Hors ligne » | Chemin de `lmutil.exe`, pare-feu du serveur de licences. Essai : `C:\phplw\lmtools\lmutil.exe lmstat -a -c 27000@lic-serveur` |
+| « Données anciennes » | Planificateur de tâches et `C:\phplw\logs\license_util.log` |
+| Dates d'expiration absentes | Droit d'écriture sur `C:\phplw\cache` |
+| Courriel non envoyé | Essai de l'étape 10 avec `--debug` en plus de `--test` |
+
+Journaux : `C:\phplw\logs\` (tâches et Apache), `C:\wamp64\logs\php_error.log` (PHP).
+
+## Licence
+
+Voir [LICENSE](LICENSE). jQuery, Chart.js et PHPMailer sont fournis avec leurs licences respectives.

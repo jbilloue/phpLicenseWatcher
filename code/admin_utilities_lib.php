@@ -12,8 +12,8 @@ function suggest_common_features() {
     GROUP BY servers.name, servers.id, features.name  ORDER BY servers.name, features.name;
     SQL;
     
-    $num_users =  filter_input(INPUT_GET, 'min_users', FILTER_SANITIZE_NUMBER_INT); 
-    $server_id = filter_input(INPUT_GET, 'server', FILTER_SANITIZE_NUMBER_INT); 
+    $num_users = (int) input_string($_GET, 'min_users', "0");
+    $server_id = positive_int(input_string($_GET, 'server')) ?? 0;
 
     $stmt = $db->prepare($sql); 
     $stmt->bind_param("i", $server_id ); 
@@ -26,36 +26,37 @@ function suggest_common_features() {
     $config_string = "";
     
     // Define the table header
-    $col_headers = array("Server", "Feature", "Max Used");
+    $col_headers = array("Serveur", "Fonctionnalité", "Maximum utilisé");
     $table->add_row($col_headers, array(), "th");
 
     
     while ($row = $result->fetch_assoc()) {
         if( $row['max'] >= $num_users  ){
             $table->add_row(array(
-                $row['server_name'],
-                $row['name'],
-                $row['max']
+                h($row['server_name']),
+                h($row['name']),
+                h($row['max'])
             ));
             
-            $config_string .= "\t\"".$row['name']."\" => [ \"show\" => true, \"track\"=>true ]," . PHP_EOL ;
+            $config_string .= "\t" . var_export($row['name'], true) . " => [ \"show\" => true, \"track\"=>true ]," . PHP_EOL ;
             
         }else{
-            $config_string .= "\t\"".$row['name']."\" => [ \"show\" => false, \"track\"=>true ]," . PHP_EOL ;
+            $config_string .= "\t" . var_export($row['name'], true) . " => [ \"show\" => false, \"track\"=>true ]," . PHP_EOL ;
         }
         
         
     }
 
-    $db->commit();
     $stmt->close();
     $db->close();
     
 
+    $config_string = h($config_string);
+
     print <<< HTML
-    <h1>License features in use</h1>
+    <h1>Fonctionnalités utilisées</h1>
     <hr />
-    <p>Lists features that have ever been used and the max concurrent usage.  Displays in table, and formats for inclusion in community list of features.</p>
+    <p>Fonctionnalités déjà utilisées et maximum d'utilisations simultanées, avec un bloc à recopier dans la liste commune des fonctionnalités.</p>
     
     {$table->get_html()}
     <pre>""=>[

@@ -4,15 +4,9 @@
 require_once __DIR__ . "/../code/common.php";
 
 // URL arg check.  Halt immediately if either $_GET['license'] or $_GET['days'] is not all numeric.
-$license_id = htmlspecialchars($_GET['license'] ?? "");
-$days = htmlspecialchars($_GET['days'] ?? "");
-if (!ctype_digit($license_id) || !ctype_digit($days)) die;
-
-$NEW_LINE="\\n";
-$width = 1000;
-$width_col = ceil($width / $days);
-$width = $width_col * $days;
-$offset_scale = max(30, ceil($width_col * 2));
+$license_id = positive_int(input_string($_GET, 'license'));
+$days = positive_int(input_string($_GET, 'days'));
+if ($license_id === null || $days === null || $days > 3650) deny_request(400, "Invalid license or number of days.");
 
 $sql = <<<SQL
 SELECT `time`, `num_users`
@@ -25,171 +19,66 @@ SQL;
 db_connect($db);
 // Get feature and server name/labels by license ID
 $license = db_get_license_params($db, $license_id);
-$feature = $license['feature_label'] ?? $license['feature_name'];
-$server_name = $license['server_name'];
-$server_label = "({$license['server_label']})";
+$feature = h($license['feature_label'] ?? $license['feature_name']);
+$server_name = h($license['server_name']);
+$server_label = "(" . h($license['server_label']) . ")";
 
-// Query usage data and build CSV for heatmap.
+// Highest number of users per day and hour.
 $query = $db->prepare($sql);
 $query->bind_param("ii", $license_id, $days);
 $query->execute();
 $query->bind_result($time, $usage);
 
-$csv_results = "date,users" . $NEW_LINE;
+$values = array();
+$highest = 0;
 while ($query->fetch()) {
-    $date = date('Y-m-d\TH:00:00', strtotime($time));
-    $csv_results .= "{$date},{$usage}" . $NEW_LINE;
+    $stamp = strtotime($time);
+    $day = date('Y-m-d', $stamp);
+    $hour = (int) date('G', $stamp);
+    $values[$day][$hour] = max((int) $usage, $values[$day][$hour] ?? 0);
+    $highest = max($highest, (int) $usage);
 }
 
 $query->close();
 $db->close();
 // END of DB operations.
 
-// View
-$title_span = $days != 365 ? "{$days}-Days" : "Yearly";
+// One column per day, one line per hour.
+$column = max(3, min(24, intdiv(1000, $days)));
+$cells = "";
+$months = "";
+for ($i = 0; $i < $days; $i++) {
+    $date = new DateTimeImmutable("-" . ($days - 1 - $i) . " days");
+    $x = 44 + $i * $column;
+    if ($date->format('j') === "1") $months .= "<text x='{$x}' y='400'>" . $date->format('m/Y') . "</text>";
+    foreach ($values[$date->format('Y-m-d')] ?? array() as $hour => $users) {
+        $ratio = $highest > 0 ? $users / $highest : 0;
+        $colour = sprintf("#%02x%02x%02x", 35 + (int) (105 * $ratio), 49 + (int) (155 * $ratio), 66 + (int) (189 * $ratio));
+        $y = $hour * 16;
+        $cells .= "<rect x='{$x}' y='{$y}' width='{$column}' height='15' fill='{$colour}'><title>" . $date->format('d/m/Y') . " {$hour} h : {$users}</title></rect>";
+    }
+}
 
-$html_body = <<<HTML
-<h1>${title_span} Usage Heatmap</h1>
-<p class="large-text"><span class="bold-text">Feature:</span> {$feature}<br>
-<span class="bold-text">Server:</span> {$server_name} {$server_label}
+$hours = "";
+for ($hour = 0; $hour < 24; $hour += 3) {
+    $y = $hour * 16 + 12;
+    $hours .= "<text x='0' y='{$y}'>{$hour} h</text>";
+}
 
-<hr/>
-
-<p class="a_centre">Heatmap usage for selected license. Set the
-<em>days</em> parameter to control how far in the past to
-look.
-
-<!--Load the AJAX API-->
-<script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
-<script type="text/javascript" src="//ajax.googleapis.com/ajax/libs/jquery/1.10.2/jquery.min.js"></script>
-<script type="text/javascript">
-    google.charts.load('upcoming', {'packages': ['vegachart']})
-    google.charts.setOnLoadCallback(drawCharts);
-
-    function drawCharts() {
-        const dataTable = new google.visualization.DataTable();
-
-        const options = {
-            'vega': {
-                "\$schema": "https://vega.github.io/schema/vega/v5.json",
-                "width": {$width},
-                "height": 1000,
-                "padding": 5,
-
-                "title": {
-                    "text": "License Usage: {$feature}",
-                    "anchor": "middle",
-                    "fontSize": 16,
-                    "frame": "group",
-                    "offset": 4
-                },
-
-                "data": [
-                    {
-                        "name": "users",
-                        "values": "{$csv_results}",
-                        "format": {"type": "csv", "parse": {"date": "date", "users": "number"}},
-                        "transform": [
-                            {
-                                "type": "formula", "as": "hour",
-                                "expr": "hours(datum.date)"
-                            },
-                            {
-                                "type": "formula", "as": "day",
-                                "expr": "datetime(year(datum.date), month(datum.date), date(datum.date))"
-                            }
-                        ]
-                    }
-                ],
-
-                "scales": [
-                    {
-                        "name": "x",
-                        "type": "time",
-                        "domain": {"data": "users", "field": "day"},
-                        "range": "width"
-                    },
-                    {
-                        "name": "y",
-                        "type": "band",
-                        "domain": [
-                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23
-                        ],
-                        "range": "height"
-                    },
-                    {
-                        "name": "color",
-                        "type": "linear",
-                        "range": {"scheme": "lightgreyteal"},
-                        "domain": {"data": "users", "field": "users"},
-                        "reverse": false,
-                        "zero": false, "nice": true
-                    }
-                ],
-
-                "legends": [
-                    {
-                        "fill": "color",
-                        "type": "gradient",
-                        "title": "Users",
-                        "titleFontSize": 12,
-                        "titlePadding": 4,
-                        "gradientLength": {"signal": "height - 16"},
-                        "offset": {$offset_scale},
-                    }
-                ],
-
-
-                "axes": [
-                    {"orient": "bottom", "scale": "x", "domain": false, "title": "Month", "format": "%b"},
-                    {
-                        "orient": "left", "scale": "y", "domain": false, "title": "Hour",
-                        "encode": {
-                            "labels": {
-                                "update": {
-                                    "text": {
-                                        "signal": "datum.value === 12 ? 'Noon' : datum.value + ':00'"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                ],
-
-                "marks": [
-                    {
-                        "type": "rect",
-                        "from": {"data": "users"},
-                        "encode": {
-                            "enter": {
-                                "x": {"scale": "x", "field": "day"},
-                                "y": {"scale": "y", "field": "hour"},
-                                "width": {"value": $width_col},
-                                "height": {"scale": "y", "band": 1},
-                                "tooltip": {
-                                    "signal": "timeFormat(datum.date, '%a %d %b %H:00') + ': ' + datum.users"
-                                }
-                            },
-                            "update": {
-                                "fill": {"scale": "color", "field": "users"}
-                            }
-                        }
-                    }
-                ]
-            }
-        };
-
-       const chart = new google.visualization.VegaChart(document.getElementById('chart_div_year'));
-       chart.draw(dataTable, options);
-    };
-</script>
-
-<h2>Past Year</h2>
-<div id="chart_div_year" style="margin-bottom:100px"></div>
-
-HTML;
+$width = 60 + $days * $column;
+$title = $days === 365 ? "sur un an" : "sur {$days} jours";
 
 print_header();
-print $html_body;
+print <<<HTML
+<h1>Carte de chaleur {$title}</h1>
+<p class="large-text"><span class="bold-text">Fonctionnalité :</span> {$feature}<br>
+<span class="bold-text">Serveur :</span> {$server_name} {$server_label}</p>
+<p>Nombre maximal d'utilisateurs par heure ; plus la case est claire, plus il est élevé (maximum : {$highest}).
+Le paramètre <em>days</em> de l'adresse règle la profondeur de l'historique.</p>
+<div class="heatmap"><svg width="{$width}" height="408" viewBox="0 0 {$width} 408" role="img" aria-label="Carte de chaleur d'utilisation">
+<rect x="44" y="0" width="{$width}" height="383" fill="#1b2330"/>
+{$hours}{$months}{$cells}
+</svg></div>
+HTML;
 print_footer();
 ?>

@@ -1,18 +1,25 @@
+# Docker
 
-Add your own `lmutil` binary to `httpd/` directory before running.
+The image is built from the local source code (PHP 8.4 + Apache).
 
-Adapt `config.php` and set the passwords in `docker-compose.yml`.
-Also change the hostname *yourhost.com* in the `php.ini` configuration
-file. Otherwise e-mails most likely won't work.
+1. Copy your own `lmutil` binary into `docker/httpd/`.
+2. Create `docker/.env` (never commit it):
 
-# Docker Compose
-Run this command from the `docker` directory.
+   ```
+   DB_PASSWORD=a-long-random-password
+   DB_ROOT_PASSWORD=another-long-random-password
+   ADMIN_USER=admin
+   ADMIN_PASSWORD=a-third-long-random-password
+   ```
 
-* `docker-compose up --build --force-recreate --no-deps -d`
+3. For e-mail alerts, set the `$smtp_*` values in `docker/httpd/config.php`.
+4. From the `docker` directory: `docker compose up --build -d`
 
-# Setup MariaDB DB
-Run these commands from the `database` directory.
+The site listens on http://127.0.0.1:8080 only.  Put an HTTPS reverse proxy in
+front of it for remote access: basic authentication must not travel over plain
+HTTP.  Rebuild regularly with `docker compose build --pull` to get PHP and OS
+security updates.
 
-1. `docker cp phplicensewatcher.maria.sql docker-mariadb-1:/app`
-2. `docker exec -ti docker-mariadb-1 bash`
-3. `mysql -f licenses -p < app`
+The database schema is created automatically on the first start.  When reusing a
+volume from an older version, back it up first, and set the database passwords
+inside MariaDB yourself: the variables above only apply to a new volume.

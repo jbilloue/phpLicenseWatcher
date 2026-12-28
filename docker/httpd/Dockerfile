@@ -1,39 +1,32 @@
-FROM php:7.3-apache
-RUN docker-php-ext-install mysqli pdo pdo_mysql
-RUN apt-get update \
-    && apt-get install -y net-tools iputils-ping vim wget cron git msmtp \
-    && apt-get install -y software-properties-common dirmngr apt-transport-https lsb-release ca-certificates rrdtool \
-    && apt-get install -y libzip-dev \
-    && apt-get install -y zlib1g-dev \
-    && rm -rf /var/lib/apt/lists/* \
-    && docker-php-ext-install zip \
-    && apt dist-upgrade
+# Build context is the repository root (see docker-compose.yml).
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY code/composer.json code/composer.lock ./
+RUN composer install --no-dev --prefer-dist --no-progress --no-interaction --ignore-platform-req=ext-mysqli
+
+FROM php:8.4-apache
+RUN docker-php-ext-install mysqli \
+    && apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends cron \
+    && rm -rf /var/lib/apt/lists/*
 
 # Older versions of lmutil needs this.  Future versions of Debian may need this line tweaked.
-RUN ln -s /lib64/ld-linux-x86-64.so.2 /lib64/ld-lsb-x86-64.so.3
+RUN ln -sf /lib64/ld-linux-x86-64.so.2 /lib64/ld-lsb-x86-64.so.3
+COPY --chmod=755 docker/httpd/lmutil /usr/local/bin/lmutil
 
-RUN apt-get update && apt-get install -y \
-		libfreetype6-dev \
-		libjpeg62-turbo-dev \
-		libpng-dev \
-	&& docker-php-ext-configure gd --with-freetype-dir=/usr  --with-jpeg-dir=/usr --with-png-dir=/usr \
-	&& docker-php-ext-install -j$(nproc) gd
-
-RUN mkdir -p /usr/local/bin
-COPY lmutil /usr/local/bin/
-RUN chmod 755 /usr/local/bin/lmutil
+RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+COPY docker/httpd/php.ini "$PHP_INI_DIR/conf.d/zz-phplw.ini"
+COPY docker/httpd/apache.conf /etc/apache2/sites-available/000-default.conf
 
 WORKDIR /var/www/html
-RUN mkdir /app
-RUN git clone https://github.com/phpLicenseWatcher/phpLicenseWatcher.git /app
-RUN cp -R /app/* /var/www/html
-COPY config.php /var/www/html
+COPY code ./code
+COPY web ./web
+COPY --from=vendor /app/vendor ./code/vendor
+COPY docker/httpd/config.php ./config.php
+RUN mkdir -p /var/cache/phplw && chown www-data:www-data /var/cache/phplw
 
-COPY php.ini /usr/local/etc/php/
-
-COPY crontab /root/crontab
-RUN crontab /root/crontab
-
-COPY entrypoint.sh /app/entrypoint.sh
-CMD /app/entrypoint.sh
-
+COPY docker/httpd/crontab /etc/cron.d/phplw
+RUN chmod 644 /etc/cron.d/phplw
+COPY --chmod=755 docker/httpd/entrypoint.sh /usr/local/bin/phplw-entrypoint
+CMD ["phplw-entrypoint"]

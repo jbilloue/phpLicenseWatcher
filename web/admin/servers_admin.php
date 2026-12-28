@@ -5,6 +5,8 @@ require_once __DIR__ . "/../../code/html_table.php";
 require_once __DIR__ . "/../../code/lmtools.php";
 require_once __DIR__ . "/../../code/servers_admin_db.php";
 
+require_admin();
+
 switch(true) {
 case isset($_POST['submit_id']):
     $msg = db_process();
@@ -24,7 +26,7 @@ case isset($_POST['export_servers']) && $_POST['export_servers'] === "1":
 case isset($_FILES['server_import']):
     $json = validate_uploaded_json();
     if ($json === false) {
-        $msg = array('msg' => "Invalid server JSON.", 'lvl' => "failure");
+        $msg = array('msg' => "Fichier JSON de serveurs non valide.", 'lvl' => "failure");
     } else {
         $msg = db_import_servers_json($json);
     }
@@ -48,7 +50,7 @@ function main_form($alert=null) {
     $db->close();
 
     $table = new html_table(array('class' => "table alt-rows-bgcolor"));
-    $headers = array("Name", "Label", "Licensing", "Active", "LM Default Usage Reporting", "Status", "Server Version", "Last Updated","");
+    $headers = array("Nom", "Libellé", "Type", "Actif", "Comptage par défaut", "État", "Version", "Mis à jour", "");
     $table->add_row($headers, array(), "th");
 
     // Don't display "no servers polled" notice when there are no servers in DB.
@@ -57,35 +59,20 @@ function main_form($alert=null) {
     foreach($server_list as $i => $server) {
         $row = array(
             format_server_names($server['name']),
-            $server['label'],
-            ucwords($server['license_manager']),
-            $server['is_active'] === "1" ? "True" : "False",
-            $server['lm_default_usage_reporting'] === "1" ? "True" : "False",
-            $server['status'],
-            $server['version'],
-            date_format(date_create($server['last_updated']), "m/d/Y h:ia"),
-            "<button type='submit' form='server_list' name='edit_id' class='btn btn-link' value='{$server['id']}' aria-label='edit {$server['name']}'>EDIT</button>"
+            h($server['label']),
+            h(ucwords($server['license_manager'])),
+            $server['is_active'] === "1" ? "Oui" : "Non",
+            $server['lm_default_usage_reporting'] === "1" ? "Oui" : "Non",
+            status_badge($server['status']),
+            h($server['version']),
+            format_datetime($server['last_updated']),
+            "<button type='submit' form='server_list' name='edit_id' class='btn btn-link' value='{$server['id']}' aria-label='modifier " . h($server['name']) . "'>Modifier</button>"
         );
         $table->add_row($row);
 
         $last_row = $table->get_rows_count() - 1;
         $table->update_cell($last_row, 0, null, null, "th");
-        switch($server['status']) {
-        case null:
-            $table->update_cell($last_row, 5, array('class'=>"info"), "Not Polled");
-            break;
-        case SERVER_UP:
-            // No table cell update.
-            $display_notice = false;
-            break;
-        case SERVER_VENDOR_DOWN:
-            $table->update_cell($last_row, 5, array('class'=>"warning"));
-            break;
-        case SERVER_DOWN:
-        default:
-            $table->update_cell($last_row, 5, array('class'=>"danger"));
-            break;
-        }
+        if ($server['status'] !== null) $display_notice = false;
     }
 
     // Get alert HTML based on message/properties.
@@ -106,13 +93,16 @@ function main_form($alert=null) {
         $alert_html .= get_not_polled_notice();
     }
 
+    $csrf_field = csrf_field();
+
     // Control Panel
     $control_panel_html = <<<HTML
     <div id='control_panel'>
-        <button type='submit' form='server_list' name='edit_id' class='btn servers-control-panel' value='new'>New Server</button>
-        <button type='button' id='export' class='btn servers-control-panel'>Export Servers</button>
-        <button type='button' id='import' class='btn servers-control-panel'>Import Servers</button>
+        <button type='submit' form='server_list' name='edit_id' class='btn servers-control-panel' value='new'>Nouveau serveur</button>
+        <button type='button' id='export' class='btn servers-control-panel'>Exporter</button>
+        <button type='button' id='import' class='btn servers-control-panel'>Importer</button>
         <form method="post" action="" enctype="multipart/form-data" id='upload-form' class='inline-block'>
+            {$csrf_field}
             <input type='file' accept='application/json' id='upload' name='server_import' class='servers-control-panel'>
         </form>
     </div>
@@ -123,14 +113,14 @@ function main_form($alert=null) {
     print_header();
 
     print <<<HTML
-    <script src="//ajax.googleapis.com/ajax/libs/jquery/1.10.2/jquery.min.js"></script>
     <script src="/assets/js/servers_admin_jquery.js"></script>
-    <h1>Server Administration</h1>
-    <p>You may edit an existing server's name, label, active status, or add a new server to the database.<br>
-    Server names must be unique and in the form of <code>port@domain.tld</code>, <code>port@hostname</code>, or <code>port@ipv4</code>.  Port is optional, but must be unprivileged.  You can also specify multiple servers with <code>port@domain1.tld,port@domain2.tld,port@domain3.tld</code>, etc.
+    <h1>Serveurs</h1>
+    <p>Modifiez le nom, le libellé ou l'activation d'un serveur, ou ajoutez-en un.<br>
+    Les noms doivent être uniques, au format <code>port@domaine.tld</code>, <code>port@machine</code> ou <code>port@ipv4</code>.  Le port est facultatif mais non privilégié.  Plusieurs serveurs peuvent être indiqués avec <code>port@domain1.tld,port@domain2.tld,port@domain3.tld</code>.
     {$alert_html}
     {$control_panel_html}
     <form id='server_list' action='servers_admin.php' method='POST'>
+    {$csrf_field}
     {$table->get_html()}
     </form>
     HTML;
@@ -140,22 +130,22 @@ function main_form($alert=null) {
 
 /** Add/Edit server form.  No DB operations. */
 function edit_form() {
-    $id = $_POST['edit_id'];
+    $id = input_string($_POST, 'edit_id');
 
     // Validate adding a new server or editing an existing server.
     // Skip back to the main_form() if something is wrong.
-    $err_msg = array('msg' => "Validation failed when requesting form to edit an existing server.", 'lvl' => "failure");
+    $err_msg = array('msg' => "Impossible d'ouvrir le formulaire de ce serveur.", 'lvl' => "failure");
     switch(true) {
-    case ctype_digit($id):
+    case positive_int($id) !== null:
         $server_details = db_server_details_by_getid($id);
-        $delete_button = "<button type='button' class='btn edit-form' id='delete-button'>Remove</button>";
+        $delete_button = "<button type='button' class='btn edit-form' id='delete-button'>Supprimer</button>";
         if ($server_details === false) {
             main_form($err_msg);
             return null;
         }
         break;
     case $id === "new":
-        $server_details = array('name'=>"", 'label'=>"", 'is_active'=>"1");
+        $server_details = array('name'=>"", 'label'=>"", 'is_active'=>"1", 'lm_default_usage_reporting'=>"1");
         $delete_button = "";
         break;
     default:
@@ -172,37 +162,41 @@ function edit_form() {
     $count_reserved_checked = $server_details['lm_default_usage_reporting'] === "1" ? " CHECKED" : "";
     $server_select_box = build_select_box($lm_supported, array('name' => "license_manager", 'id' => "license_manager"),
         array_key_exists('license_manager', $server_details) ? $server_details['license_manager'] : "");
+    $name = h($server_details['name']);
+    $label = h($server_details['label']);
+    $safe_id = h($id);
+    $csrf_field = csrf_field();
     print_header();
 
     print <<<HTML
-    <h1>Server Details</h1>
+    <h1>Fiche serveur</h1>
     <form action='servers_admin.php' method='post' class='edit-form'>
+        {$csrf_field}
         <div class='edit-form block'>
-            <input type='hidden' id='server_id' value='{$id}'>
-            <input type='hidden' id='server_name' value='{$server_details['name']}'>
-            <input type='hidden' id='server_label' value='{$server_details['label']}'>
+            <input type='hidden' id='server_id' value='{$safe_id}'>
+            <input type='hidden' id='server_name' value='{$name}'>
+            <input type='hidden' id='server_label' value='{$label}'>
         </div><div class='edit-form block'>
-            <label for='name'>Name (format: <code>port@domain</code>, <code>port@host</code>, <code>port@ipv4</code>, port optional.)</label><br>
-            <input type='text' name='name' id='name' class='edit-form' value='{$server_details['name']}'>
+            <label for='name'>Nom (format <code>port@domaine</code>, <code>port@machine</code> ou <code>port@ipv4</code>, port facultatif)</label><br>
+            <input type='text' name='name' id='name' class='edit-form' value='{$name}'>
         </div><div class='edit-form block'>
-            <label for='label'>Label</label><br>
-            <input type='text' name='label' id='label' class='edit-form' value='{$server_details['label']}'>
+            <label for='label'>Libellé</label><br>
+            <input type='text' name='label' id='label' class='edit-form' value='{$label}'>
         </div><div class='edit-form block'>
-            <label for='license_manager'>Server Type:</label>
+            <label for='license_manager'>Type de serveur :</label>
             {$server_select_box}
         </div><div class='edit-form block'>
             <input type='checkbox' name='count_reserved' id='count_reserved' class='edit-form'{$count_reserved_checked}>
-            <label for='count_reserved' id='count_reserved_label'>Default license manager usage reporting (flexlm only)</label>
+            <label for='count_reserved' id='count_reserved_label'>Comptage par défaut du gestionnaire de licences (flexlm uniquement)</label>
         </div><div class='edit-form inline-block'>
             <input type='checkbox' name='is_active' id='is_active' class='edit-form'{$is_active_checked}>
-            <label for='is_active'>Server is active</label>
+            <label for='is_active'>Serveur actif</label>
         </div><div class='edit-form inline-block float-right'>
             <input type='hidden' id='delete-server'>
-            <button type='submit' class='btn btn-cancel edit-form' name='cancel' value='1'>Cancel</button>
-            <button type='submit' class='btn btn-primary edit-form' name='submit_id' value='{$id}'>Submit</button>
+            <button type='submit' class='btn btn-cancel edit-form' name='cancel' value='1'>Annuler</button>
+            <button type='submit' class='btn btn-primary edit-form' name='submit_id' value='{$safe_id}'>Enregistrer</button>
             {$delete_button}
         </div>
-        <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.10.2/jquery.min.js"></script>
         <script src="/assets/js/servers_edit_jquery.js"></script>
     </form>
     HTML;
@@ -211,14 +205,16 @@ function edit_form() {
 } // END function edit_form()
 
 function validate_uploaded_json() {
-    $tmp_name = $_FILES['server_import']['tmp_name'];
-    $type     = $_FILES['server_import']['type'];
-    $error    = $_FILES['server_import']['error'];
+    $file_info = $_FILES['server_import'];
+    $tmp_name = $file_info['tmp_name'] ?? null;
+    $error    = $file_info['error'] ?? null;
 
+    // The MIME type sent by the browser is not trustworthy: the content is
+    // validated below instead.
     switch(false) {
-    case isset($tmp_name) && is_uploaded_file($tmp_name):
-    case isset($type)     && $type  === "application/json":
-    case isset($error)    && $error === 0:
+    case $error === UPLOAD_ERR_OK:
+    case is_string($tmp_name) && is_uploaded_file($tmp_name):
+    case filesize($tmp_name) <= 1048576:  // 1 MiB
         return false;
     }
 
@@ -227,8 +223,8 @@ function validate_uploaded_json() {
         return false;
     }
 
-    $json = json_decode($file, true);
-    if (is_null($json)) {
+    $json = json_decode($file, true, 8);
+    if (!is_array($json)) {
         return false;
     }
 
@@ -236,10 +232,10 @@ function validate_uploaded_json() {
         // validate_server_name() is defined in servers_admin_db.php
         switch (false) {
         case is_array($row):
-        case array_key_exists('license_manager', $row):
-        case array_key_exists('name', $row) && validate_server_name($row['name']):
-        case array_key_exists('label', $row):
-        case array_key_exists('is_active', $row) && preg_match("/^[01]$/", $row['is_active']) === 1:
+        case isset($row['license_manager']) && in_array($row['license_manager'], SUPPORTED_LICENSE_MANAGERS, true):
+        case isset($row['name']) && is_string($row['name']) && validate_server_name($row['name']):
+        case isset($row['label']) && is_string($row['label']) && $row['label'] !== "" && strlen($row['label']) <= 400:
+        case isset($row['is_active']) && in_array($row['is_active'], array("0", "1", 0, 1), true):
             return false;
         }
     }

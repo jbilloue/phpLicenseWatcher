@@ -1,23 +1,32 @@
-version: '3.7'
-
+# Secrets are read from the environment or from docker/.env (never commit it):
+#   DB_PASSWORD=...  DB_ROOT_PASSWORD=...  ADMIN_USER=...  ADMIN_PASSWORD=...
 services:
     php-httpd:
         build:
-            context: ./httpd
+            context: ..
+            dockerfile: docker/httpd/Dockerfile
         ports:
-            - 8080:80
+            # Local access only.  Put an HTTPS reverse proxy in front for remote access.
+            - "127.0.0.1:8080:80"
+        environment:
+            DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+            ADMIN_USER: ${ADMIN_USER:?set ADMIN_USER}
+            ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+        depends_on:
+            - mariadb
         restart: on-failure:5
     mariadb:
-        image: mariadb:10.5.5
+        image: mariadb:11.4
         volumes:
             - mariadb-volume:/var/lib/mysql
+            - ../database/phplicensewatcher.maria.sql:/docker-entrypoint-initdb.d/schema.sql:ro
         environment:
-            TZ: "Europe/Rome"
-            MYSQL_ALLOW_EMPTY_PASSWORD: "no"
-            MYSQL_ROOT_PASSWORD: ""
-            MYSQL_USER: 'lmutilmon'
-            MYSQL_PASSWORD: ''
-            MYSQL_DATABASE: 'licenses'
+            TZ: "Europe/Paris"
+            MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD}
+            MARIADB_USER: lmutilmon
+            MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+            MARIADB_DATABASE: licenses
+            MARIADB_AUTO_UPGRADE: "1"
         restart: on-failure:5
 
 volumes:

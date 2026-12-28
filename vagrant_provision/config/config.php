@@ -38,6 +38,9 @@ $collection_interval=10;
 $license_details_show_user = Visibility::Show ;
 $license_details_show_computer = Visibility::Show ;
 
+// Development VM only: no web server authentication on the admin pages.
+$admin_auth_required=false;
+
 // Database information.  Note that only the mysqli driver is suppoprted.
 $db_hostname="localhost";
 $db_username="vagrant";

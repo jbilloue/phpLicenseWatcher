@@ -3,6 +3,8 @@ require_once __DIR__ . "/../../code/common.php";
 require_once __DIR__ . "/../../code/features_admin_db.php";
 require_once __DIR__ . "/../../code/features_admin_func.php";
 
+require_admin();
+
 // Process paths
 switch (true) {
 case isset($_POST['refresh']) && $_POST['refresh'] === "1":
@@ -71,10 +73,9 @@ function main_form($alert=null) {
     print_header();
 
     print <<<HTML
-    <script src="//ajax.googleapis.com/ajax/libs/jquery/1.10.2/jquery.min.js"></script>
     <script src="/assets/js/features_admin_jquery.js"></script>
-    <h1>Features Administration</h1>
-    <p>You may edit an existing feature's name, label, boolean statuses, or add a new feature to the database.
+    <h1>Fonctionnalités</h1>
+    <p>Modifiez le nom, le libellé et les options d'une fonctionnalité, ou ajoutez-en une.
     {$alert_html}
     <div id='features_admin_body'></div>
     HTML;
@@ -84,31 +85,20 @@ function main_form($alert=null) {
 
 /** Add/Edit server form.  No DB operations. */
 function edit_form() {
-    $id = $_POST['edit-feature'];
+    $id = input_string($_POST, 'edit-feature');
 
     // Determine if adding a new server or editing an existing server.
     // Cancel (return null) if something is wrong.
     switch(true) {
-    case ctype_digit($id):
+    case positive_int($id) !== null:
         $feature_details = db_get_feature_details_by_id($id);
         // If is_string(), $feature_details contains an error message.
         if (is_string($feature_details)) {
             return $feature_details;
         }
         // Provide delete button and handler script.
-        $delete_button = "<button type='button' class='btn edit-form' id='delete-button'>Remove</button>";
-        $delete_button_handler = <<<JS
-        <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
-        <script>
-        $('#delete-button').click(function() {
-            var name = $('#name').val();
-            if (confirm("Confirm removal for \\"" + name + "\\"\\n*** THIS WILL REMOVE ALL USAGE HISTORY\\n*** THIS CANNOT BE UNDONE")) {
-                $('input[name="delete-feature"]').val("1");
-                $('form').submit();
-            }
-        });
-        </script>
-        JS;
+        $delete_button = "<button type='button' class='btn edit-form' id='delete-button'>Supprimer</button>";
+        $delete_button_handler = '<script src="/assets/js/features_edit_jquery.js"></script>';
         break;
     case $id === "new":
         $feature_details = array(
@@ -130,26 +120,32 @@ function edit_form() {
     $is_checked['show_in_lists'] = $feature_details['show_in_lists'] === 1 ? " CHECKED" : "";
     $is_checked['is_tracked'] = $feature_details['is_tracked'] === 1 ? " CHECKED" : "";
 
+    $name = h($feature_details['name']);
+    $label = h($feature_details['label']);
+    $safe_id = h($id);
+    $csrf_field = csrf_field();
+
     print_header();
     print <<<HTML
-    <h1>Feature Details</h1>
+    <h1>Fiche fonctionnalité</h1>
     <form action='features_admin.php' method='post' class='edit-form'>
+        {$csrf_field}
         <div class='edit-form block'>
-            <label for='name'>Name</label><br>
-            <input type='text' name='name' id='name' class='edit-form' value='{$feature_details['name']}'>
+            <label for='name'>Nom</label><br>
+            <input type='text' name='name' id='name' class='edit-form' value='{$name}'>
         </div><div class='edit-form block'>
-            <label for='label'>Label</label><br>
-            <input type='text' name='label' id='label' class='edit-form' value='{$feature_details['label']}'>
+            <label for='label'>Libellé</label><br>
+            <input type='text' name='label' id='label' class='edit-form' value='{$label}'>
         </div><div class='edit-form inline-block'>
-            <label for='show_in_lists'>Show In Lists?</label>
+            <label for='show_in_lists'>Afficher dans les listes</label>
             <input type='checkbox' name='show_in_lists' id='show_in_lists' class='edit-form'{$is_checked['show_in_lists']}>
-            <label for='is_tracked'>Is Tracked?</label>
+            <label for='is_tracked'>Suivre l'utilisation</label>
             <input type='checkbox' name='is_tracked' id='is_tracked' class='edit-form'{$is_checked['is_tracked']}>
-            <input type='hidden' name='id' value='{$id}'>
+            <input type='hidden' name='id' value='{$safe_id}'>
             <input type='hidden' name='delete-feature' value='0'>
         </div><div class='edit-form inline-block float-right'>
-            <button type='submit' class='btn btn-cancel' name='cancel-edit-feature' value='1'>Cancel</button>
-            <button type='submit' class='btn btn-primary edit-form' name='post-edit-feature' value='1'>Submit</button>
+            <button type='submit' class='btn btn-cancel' name='cancel-edit-feature' value='1'>Annuler</button>
+            <button type='submit' class='btn btn-primary edit-form' name='post-edit-feature' value='1'>Enregistrer</button>
             {$delete_button}
         </div>
         {$delete_button_handler}

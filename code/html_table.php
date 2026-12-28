@@ -16,6 +16,10 @@ $num_cols = $my_table->get_cols_count($row_offset);
 $html = $my_table->get_html();
 
 ** ------------------------------------------------------------------------- **
+Cell and caption content is raw HTML: callers must escape it with h().
+Attribute values are escaped by this class.
+
+** ------------------------------------------------------------------------- **
 DATA STRUCTURES
 Data is stored in stdClass() objects.
 
@@ -59,7 +63,7 @@ class html_table {
      *
      * @access public
      */
-    public function __construct(array $table_attributes=null) {
+    public function __construct(?array $table_attributes=null) {
         $this->table_attributes = (object) $table_attributes;
         $this->caption = new stdClass();
         $this->rows = array();
@@ -75,7 +79,7 @@ class html_table {
      * @param string $content table caption to be displayed.
      * @param array $attributes <caption> tag attributes in an array of ['attribute' => $value]
      */
-    public function set_caption(string $content=null, array $attributes=null) {
+    public function set_caption(?string $content=null, ?array $attributes=null) {
         $this->caption->attributes = (object) $attributes;
         $this->caption->html = $content;
     }
@@ -92,7 +96,7 @@ class html_table {
      * @param array $row_attributes <tr> tag attributes in an array of ['attribute' => $value]
      * @param string $tag set to either "td" or "th" whether this is a data row or header row, respectively.
      */
-    public function add_row(array $content, array $row_attributes=null, string $tag="td") {
+    public function add_row(array $content, ?array $row_attributes=null, string $tag="td") {
         $tag = $this->check_tag($tag);
         $this->rows[] = new stdClass();
         $row_index = array_key_last($this->rows);
@@ -122,7 +126,7 @@ class html_table {
      * @param string $new_content cell content for display.
      * @param string $new_tag set to "td" to update cell to be data or "th" to update cell to be a header.
      */
-    public function update_cell(int $row_offset, int $cell_offset, array $new_attributes=null, string $new_content=null, string $new_tag=null) {
+    public function update_cell(int $row_offset, int $cell_offset, ?array $new_attributes=null, ?string $new_content=null, ?string $new_tag=null) {
         // Do not change html when there is no new content is given.
         if (!is_null($new_content)) $this->rows[$row_offset]->cells[$cell_offset]->html = $new_content;
 
@@ -231,7 +235,7 @@ class html_table {
     private function build_attributes($attributes) {
         $attr_string = "";
         foreach($attributes as $key=>$attribute) {
-            $attr_string .= " {$key}='{$attribute}'";
+            $attr_string .= " {$key}='" . h($attribute) . "'";
         }
 
         return $attr_string;

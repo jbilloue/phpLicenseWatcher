@@ -72,8 +72,14 @@ nbdist/
 
 # Composer
 composer
+# ...but not the autoloader of the committed dependencies.
+!/code/vendor/composer/
 composer.phar
 /vendor/
-/code/vendor/
+# code/vendor/ is committed: the server needs no Internet access and no Composer.
 !composer.lock
 !composer.json
+
+# Local configuration and secrets
+/config.php
+/docker/.env

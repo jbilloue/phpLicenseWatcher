@@ -8,9 +8,10 @@ class lmtools extends lmtools_lib {
     private const CLI_BINARY  = "%CLI_BINARY%";
     private const CLI_SERVER  = "%CLI_SERVER%";
     private const CLI_FEATURE = "%CLI_FEATURE%";
-    private $lm_binaries;
+    private $lm_binaries = array();
     private $stdout_cache;
     private $fp;
+    private $process;
     private $cli;
     private $regex;
     public $err;
@@ -35,7 +36,8 @@ class lmtools extends lmtools_lib {
         }
 
         $this->stdout_cache = "";
-        $this->fp    = null;
+        $this->fp      = null;
+        $this->process = null;
         $this->cli   = null;
         $this->regex = null;
         $this->err   = null;
@@ -56,27 +58,44 @@ class lmtools extends lmtools_lib {
     }
 
     public function lm_open(string $lm, string $cmd, string $server, string $feature="") {
+        $this->cli_close();
         switch (false) {
         case $this->lm_check($lm):
         case $this->set_command($cmd, $lm):
             return false;
         }
 
-        $this->stdout_cache = "";
-        $binary = $this->lm_binaries[$lm];
-        $this->cli = str_replace(self::CLI_BINARY, $binary, $this->cli);
-        $this->cli = str_replace(self::CLI_SERVER, $server, $this->cli);
-        $this->cli = str_replace(self::CLI_FEATURE, $feature, $this->cli);
-
-        $this->fp = popen($this->cli, "r");
-
-        if ($this->fp === false) {
+        // The server name is passed to the license manager binary: never
+        // let it be read as a command line option or a file path.
+        if (preg_match('/^(?!-)[A-Za-z0-9@._,:\-]+\z/', $server) !== 1) {
             $this->cli = null;
             $this->regex = null;
-            $this->err = "lmtools.php: Cannot open \"{$cli}\"";
+            $this->err = "lmtools.php: Invalid server name.";
             return false;
         }
 
+        $this->stdout_cache = "";
+        $replacements = array(
+            self::CLI_BINARY  => $this->lm_binaries[$lm],
+            self::CLI_SERVER  => $server,
+            self::CLI_FEATURE => $feature
+        );
+        $command = array_map(fn($arg) => strtr($arg, $replacements), $this->cli);
+
+        // An array command is executed directly, without any shell.
+        $null_device = PHP_OS_FAMILY === "Windows" ? "NUL" : "/dev/null";
+        $descriptors = array(0 => array("file", $null_device, "r"), 1 => array("pipe", "w"));
+        $process = proc_open($command, $descriptors, $pipes);
+
+        if ($process === false) {
+            $this->cli = null;
+            $this->regex = null;
+            $this->err = "lmtools.php: Cannot run \"{$command[0]}\"";
+            return false;
+        }
+
+        $this->process = $process;
+        $this->fp = $pipes[1];
         $this->err = null;
         return true;
     }
@@ -95,8 +114,8 @@ class lmtools extends lmtools_lib {
             return false;
         }
 
-        $line = fgets($this->fp);
-        while (!feof($this->fp)) {
+        while (($line = fgets($this->fp)) !== false) {
+            $line = rtrim($line, "\r\n");  // Windows tools end lines with CRLF.
             foreach ($patterns as $pattern) {
                 if (preg_match($this->regex[$pattern], $line, $matches) === 1) {
                     $matches = array_filter($matches, function($key) {return is_string($key);}, ARRAY_FILTER_USE_KEY);
@@ -105,8 +124,6 @@ class lmtools extends lmtools_lib {
                     return $matches;
                 }
             }
-
-            $line = fgets($this->fp);
         }
 
         $this->cli_close();
@@ -116,25 +133,27 @@ class lmtools extends lmtools_lib {
         return null;
     }
 
-    public function lm_regex_matches(&$regex, &$matches) {
-        // TO DO: some error checking
+    public function lm_regex_matches(&$pattern, &$matches) {
+        $pattern = null;
+        $matches = null;
+        if (!is_resource($this->fp) || is_null($this->regex)) return null;
+
         $this->new_stdout_cache();
-        foreach($this->regex as $regex=>$preg) {
-            if (preg_match($preg, $this->stdout_cache, $matches) === 1) {
-                $matches = array_filter($matches, function($key) {return is_string($key);}, ARRAY_FILTER_USE_KEY);
+        foreach($this->regex as $name=>$preg) {
+            if (preg_match($preg, $this->stdout_cache, $found) === 1) {
+                $pattern = $name;
+                $matches = array_filter($found, function($key) {return is_string($key);}, ARRAY_FILTER_USE_KEY);
                 return true;
             }
         }
 
         // No regex matches found in stdout cache
-        $regex = null;
-        $matches = null;
         return null;
     }
 
     private function new_stdout_cache() {
-        $this->stdout_cache = "";
-        while (!feof($this->fp)) $this->stdout_cache .= fgets($this->fp);
+        // Windows tools end lines with CRLF, which "$" in the regexes rejects.
+        $this->stdout_cache = str_replace("\r\n", "\n", (string) stream_get_contents($this->fp));
     }
 
     private function lm_check($lm) {
@@ -148,18 +167,21 @@ class lmtools extends lmtools_lib {
     }
 
     private function cli_close() {
-        if (is_resource($this->fp) && get_resource_type($this->fp) === "stream") pclose($this->fp);
+        if (is_resource($this->fp)) fclose($this->fp);
+        if (is_resource($this->process)) proc_close($this->process);
+        $this->fp = null;
+        $this->process = null;
     }
 
     private function set_command($cmd, $lm) {
-        try {
-            $this->cli   = lmtools_lib::${$cmd}[$lm]['cli'];
-            $this->regex = lmtools_lib::${$cmd}[$lm]['regex'];
-        } catch (Exception $e) {
+        $commands = property_exists(lmtools_lib::class, $cmd) ? lmtools_lib::${$cmd} : array();
+        if (!isset($commands[$lm])) {
             $this->err = "Unknown command or license manager.";
             return false;
         }
 
+        $this->cli   = $commands[$lm]['cli'];
+        $this->regex = $commands[$lm]['regex'];
         $this->err = null;
         return true;
     }
@@ -210,14 +232,14 @@ class lmtools extends lmtools_lib {
                 $detail_list = array('users_counted', 'users_uncounted', 'details', 'queued', 'reservations');
                 break;
             default:
-                fprintf(STDERR, "lmtools.php: Unknown detail level: {$detail_level}\n");
+                error_log("lmtools.php: Unknown detail level: {$detail_level}");
                 return false;
             }
 
             $i = -1;
             $lmdata = $obj->lm_nextline($detail_list);
             if ($lmdata === false) {
-                fprintf(STDERR, "%s\n", $lmtools->err);
+                error_log((string) $obj->err);
                 return false;
             }
 
@@ -249,6 +271,7 @@ class lmtools extends lmtools_lib {
                         $used_licenses[$i]['num_reservations']  = "0";
                         break;
                     case "details":
+                        if ($i < 0) break;  // No feature line seen yet.
                         $used_licenses[$i]['checkouts'][$j]['user']     = $lmdata['user'];
                         $used_licenses[$i]['checkouts'][$j]['host']     = $lmdata['host'];
                         $used_licenses[$i]['checkouts'][$j]['timespan'] = lmtools_lib::get_dateinterval($lmdata['date'], $lmdata['time'], null);
@@ -262,6 +285,7 @@ class lmtools extends lmtools_lib {
                         $j++;
                         break;
                     case "queued":
+                        if ($i < 0) break;
                         $used_licenses[$i]['num_queued'] = (string) ((int) $used_licenses[$i]['num_queued'] + (int) $lmdata['num_queued']);
                         $used_licenses[$i]['queued'][$k]['user']       = $lmdata['user'];
                         $used_licenses[$i]['queued'][$k]['host']       = $lmdata['host'];
@@ -269,6 +293,7 @@ class lmtools extends lmtools_lib {
                         $k++;
                         break;
                     case "reservations":
+                        if ($i < 0) break;
                         $used_licenses[$i]['num_reservations'] = (string) ((int) $used_licenses[$i]['num_reservations'] + (int) $lmdata['num_reservations']);
                         $used_licenses[$i]['reservations'][$l]['num_reserved'] = $lmdata['num_reservations'];
                         $used_licenses[$i]['reservations'][$l]['reserved_for'] = $lmdata['reserved_for'];
@@ -279,7 +304,7 @@ class lmtools extends lmtools_lib {
 
                 $lmdata = $obj->lm_nextline($detail_list);
                 if ($lmdata === false) {
-                    fprintf(STDERR, "%s\n", $lmtools->err);
+                    error_log((string) $obj->err);
                     return false;
                 }
             }
@@ -294,13 +319,13 @@ class lmtools extends lmtools_lib {
                 $detail_list = array('users_counted', 'details');
                 break;
             default:
-                fprintf(STDERR, "lmtools.php: Unknown detail level: {$detail_level}\n");
+                error_log("lmtools.php: Unknown detail level: {$detail_level}");
                 return false;
             }
 
             $lmdata = $obj->lm_nextline($detail_list);
             if ($lmdata === false) {
-                fprintf(STDERR, "%s\n", $lmtools->err);
+                error_log((string) $obj->err);
                 return false;
             }
             while (!is_null($lmdata)) {
@@ -315,6 +340,7 @@ class lmtools extends lmtools_lib {
                     break;
                 case "details":
                     $i = array_search($lmdata['feature'], array_column($used_licenses, 'feature_name'), true);
+                    if ($i === false) break;
                     $used_licenses[$i]['checkouts'][] = array(
                         'user'         => $lmdata['user'],
                         'host'         => $lmdata['host'],
@@ -327,7 +353,7 @@ class lmtools extends lmtools_lib {
 
                 $lmdata = $obj->lm_nextline($detail_list);
                 if ($lmdata === false) {
-                    fprintf(STDERR, "%s\n", $lmtools->err);
+                    error_log((string) $obj->err);
                     return false;
                 }
             }
@@ -335,7 +361,7 @@ class lmtools extends lmtools_lib {
             return $used_licenses;
         }
 
-        fprintf(STDERR, "lmtools.php: unknown license manager: %s\n", $lm);
+        error_log("lmtools.php: unknown license manager: {$lm}");
         return false;
     }
 }

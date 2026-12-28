@@ -4,11 +4,11 @@ require_once __DIR__ . "/../code/common.php";
 require_once __DIR__ . "/../code/tools.php";
 
 // URL arg check.  Halt immediately if any arg check fails.
-$license_id = htmlspecialchars($_GET['license'] ?? "");
-$range = htmlspecialchars($_GET['range'] ?? "");
+$license_id = positive_int(input_string($_GET, 'license'));
+$range = input_string($_GET, 'range');
 
-// Validate $_GET['license'].  Only numeric chars are allowed in $_GET['license'].
-if (!ctype_digit($license_id)) die;
+// Validate $_GET['license'].  Halt immediately when invalid.
+if ($license_id === null) deny_request(400, "Invalid license.");
 
 // Validate $_GET['range'] and setup data parameters as needed.
 switch ($range) {
@@ -50,7 +50,8 @@ db_connect($db);
 
 // Get feature info from license_id
 $feature = db_get_license_params($db, $license_id);
-$feature = $feature['feature_label'] ?? $feature['feature_name'];
+// Old DB rows may hold HTML-encoded labels; JSON needs the plain text.
+$feature = html_entity_decode((string) ($feature['feature_label'] ?? $feature['feature_name']), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
 // Do DB query to get usage data for this license
 $query = $db->prepare($sql);
@@ -73,17 +74,13 @@ while ($query->fetch()) {
 $query->close();
 $db->close();
 
-// Format retrieved data into a JSON formatted data table and return via AJAX.
-$table = ['cols'=>[], 'rows'=>[]];
-$table["cols"][0] = ['id' => "", 'label' => "Date", 'pattern' => "", 'type' => "string"];
-$table["cols"][1] = ['id' => "", 'label' => $feature, 'pattern' => "", 'type' => "number"];
-foreach ($data as $date => $usage) {
-    $row[0] = ['v' => $date];  // Graph X-coordinate
-    $row[1] = ['v' => $usage];  // Graph Y-coordinate
-    $table['rows'][] = ['c' => $row];
-}
-
+// Return the curve to the local chart script.
+send_security_headers();
 header('Content-Type: application/json');
-print json_encode($table);
+print json_encode(array(
+    'label'  => $feature,
+    'labels' => array_map('strval', array_keys($data)),
+    'values' => array_values($data)
+), JSON_INVALID_UTF8_SUBSTITUTE);
 
 ?>

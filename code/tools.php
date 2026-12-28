@@ -11,11 +11,15 @@ function build_license_expiration_array(array $server, &$expiration_array) {
     $today = time();
 
     $lmtools = new lmtools();
-    $lmtools->lm_open($server['license_manager'], 'tools__build_license_expiration_array', $server['name']);
+    $expiration_array ??= array();
+    if ($lmtools->lm_open($server['license_manager'], 'tools__build_license_expiration_array', $server['name']) === false) {
+        error_log($lmtools->err);
+        return;
+    }
     $lmdata = $lmtools->lm_nextline();
 
     // Let's read in the file line by line
-    while (!is_null($lmdata)) {
+    while (is_array($lmdata)) {
         if ($lmdata['expiration_date'] !== "") {
             switch(true) {
             // Indicators that license is perpetual/permanent
@@ -36,7 +40,8 @@ function build_license_expiration_array(array $server, &$expiration_array) {
                     ceil((1 + strtotime($lmdata['expiration_date']) - $today) / 86400) :
                     "N/A";
                 // Although licenses more than 10 years old are still considered permanent.
-                if ($days_to_expiration > $permanent_threshold) {
+                // "N/A" must be excluded: PHP 8 compares it to the number as a string.
+                if (is_numeric($days_to_expiration) && $days_to_expiration > $permanent_threshold) {
                     $days_to_expiration = PHP_INT_MAX;
                     $lmdata['expiration_date'] = "permanent";
                 }
@@ -114,161 +119,18 @@ function build_select_box (array $options, array $properties=array(), $checked_v
     $checked_value = is_string($checked_value) ? strtolower($checked_value) : "";
     $html_properties = "";
     array_walk($properties, function($val, $key) use (&$html_properties) {
-        $html_properties .= " {$key}='{$val}'";
+        $html_properties .= " {$key}='" . h($val) . "'";
     });
 
     $html = "<select{$html_properties}>\n";
     foreach ($options as $option) {
-        $option_value = strtolower($option);
-        $option_selectable = ucwords($option);
-        $is_selected = ($option_value === $checked_value) ? " selected" : "";
+        $option_value = h(strtolower($option));
+        $option_selectable = h(ucwords($option));
+        $is_selected = (strtolower($option) === $checked_value) ? " selected" : "";
         $html .= "<option value='{$option_value}'{$is_selected}>{$option_selectable}</option>\n";
     }
     $html .= "</select>\n";
     return $html;
-}
-
-/**
- * Get the number of available licenses for a particular feature.
- *
- * TO DO: popen()/fgets() converted to lmtools::lm_open()/lmtools::lm_nextline()
- *        Not currently used by system.
- *
- * @param string $myFeature
- * @return string number of licenses available as string
- */
-function num_licenses_available($feature) {
-    global $lmutil_binary; // from config.php
-
-    db_connect($db);
-    $servers = db_get_servers($db, array('name'));
-    $db->disconnect();
-
-    $license_file = "";
-
-    // Build LM_LICENSE_FILE
-    foreach ($servers as $server) {
-        $license_file .= "{$server['name']}:";
-    }
-
-    $fp = popen("{$lmutil_binary} lmstat -f {$feature} -c {$license_file}", "r");
-    while ( !feof ($fp) ) {
-        $line = fgets ($fp, 1024);
-
-        // Look for features in the output. You will see stuff like
-        // Users of Allegro_Viewer: (Total of 5 licenses available
-        if ( preg_match("/^Users of/i", $line ) )  {
-            $out = explode(" ", $line);
-            pclose($fp);
-            // Return the number
-            return $out[6];
-        }
-    }
-}
-
-/**
- * Get the number of used licenses for a particular feature.
- *
- * TO DO: popen()/fgets() converted to lmtools::lm_open()/lmtools::lm_nextline()
- *        Not currently used by system.
- *
- * @param string $myfeature
- * @return integer number of licenses
- */
-function num_licenses_used($feature) {
-    global $lmutil_binary;  // from config.php
-
-    db_connect($db);
-    $servers = db_get_servers($db, array('name'));
-    $db->disconnect();
-
-    $license_file = "";
-
-    // Build LM_LICENSE_FILE
-    foreach ($servers as $server) {
-        $license_file .= "{$server['name']}:";
-    }
-
-    $fp = popen("{$lmutil_binary} lmstat -f {$feature} -c {$license_file}", "r");
-    $num_licenses = 0;
-
-    while ( !feof ($fp) ) {
-        $line = fgets ($fp, 1024);
-
-        // Look for features in the output. You will see stuff like
-        // Users of Allegro_Viewer: (Total of 5 licenses available
-        if ( preg_match("/, start/i", $line ) )
-            $num_licenses++;
-    }
-
-    pclose($fp);
-    return $num_licenses;
-}
-
-/**
- * Run cli command.  Use disk cache.
- *
- * TO DO: Disk cache isn't currently used.  This should be moved to lmtools.php
- *        class
- *
- * @param string $command  path and exectuable of cli command to run.
- * @return string Output from $command, possibly from disk cache.
- */
-function run_command($command) {
-    global $lmutil_binary;
-    $data = "";
-
-    if (!cache_check($command, $data)) {
-        $fp = popen($command, "r");
-        $data = "";
-        while (!feof($fp)) {
-            $data .= fgets($fp, 1024);
-        }
-
-        pclose($fp);
-        cache_store($command, $data);
-    }
-
-    return $data;
-}
-
-/**
- * Check if $data from $command is cached.
- *
- * Return result from disk cache if cache is less than two hours old.
- *
- * @param string $command Command run to check cache against.
- * @param string &$data Data retrieved from disk cache.
- * @return boolean true when $data is retrieved from cache, false otherwise.
- */
-function cache_check($command, &$data) {
-    global $cache_dir, $cache_lifetime; // from config.php
-    $result = false;
-    $hash = md5($command);
-    $cacheFile = "{$cache_dir}{$hash}.cache";
-
-    if (file_exists($cacheFile)) {
-        if (time() - filemtime($cacheFile) <= $cache_lifetime) {
-            // Cache file younger than 2 hours.  Read data from cache.
-            $data = file_get_contents($cacheFile);
-            $result = true;
-        }
-    }
-
-    return $result;
-}
-
-/**
- * Write data to disk cache.
- *
- * @param $command Command run (used to hash cache file)
- * @param $data Data written to disk cache.
- */
-function cache_store($command, $data) {
-    global $cache_dir; // from config.php
-    $hash = md5($command);
-    $cacheFile = "{$cache_dir}{$hash}.cache";
-    file_put_contents($cacheFile, $data);
 }
 
 /**
@@ -293,7 +155,7 @@ function get_readable_timespan(DateInterval $dti) {
     // Build readable duration string
     $readable = array();
     $vals = array($dti->y, $dti->m, $w, $dti->d, $dti->h, $dti->i);
-    $units = array('years', 'months', 'weeks', 'days', 'hours', 'minutes');
+    $units = array('an(s)', 'mois', 'semaine(s)', 'jour(s)', 'heure(s)', 'minute(s)');
     foreach ($vals as $i => $val) {
         if ($val > 0) $readable[] = "{$val} {$units[$i]}";
     }

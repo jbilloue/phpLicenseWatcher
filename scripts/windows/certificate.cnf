@@ -1,0 +1,15 @@
+# Self signed certificate request.  Replace licences.example.local (twice) by
+# the name users type in their browser.
+[req]
+prompt             = no
+distinguished_name = dn
+x509_extensions    = ext
+
+[dn]
+CN = licences.example.local
+
+[ext]
+basicConstraints = critical, CA:FALSE
+keyUsage         = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName   = DNS:licences.example.local

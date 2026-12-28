@@ -19,6 +19,9 @@ use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\SMTP;
 use PHPMailer\PHPMailer\Exception;
 
+// Cron runs this from the command line; the web view is admin only.
+if (PHP_SAPI !== "cli") require_admin();
+
 db_connect($db);
 $servers = db_get_servers($db, array('name', 'label', 'license_manager'));
 $db->close();
@@ -27,14 +30,15 @@ $db->close();
 $expire_date = mktime(0, 0, 0, date("m"), date("d") + $lead_time, date("Y"));
 $today = mktime (0, 0, 0, date("m"), date("d"), date("Y"));
 
+$expiration_array = array();
 foreach ($servers as $i => $server) {
     build_license_expiration_array($server, $expiration_array[$i]);
 }
 
 $table = new html_table(array('class'=>"table alt-rows-bgcolor"));
 
-$colHeaders = array("Server", "Server label", "Feature expiring", "Expiration date",
-                    "Days to expiration", "Number of license(s) expiring");
+$colHeaders = array("Serveur", "Libellé", "Fonctionnalité", "Date d'expiration",
+                    "Jours restants", "Nombre de licences");
 
 $table->add_row($colHeaders, array(), "th");
 
@@ -56,17 +60,17 @@ for ($i = 0; $i < $max_expiration_array; $i++) {
                 }
 
                 if ($myarray[$j]["days_to_expiration"] < 0) {
-                    $myarray[$j]["days_to_expiration"] = "<span class='bold-text'>Already expired</span>";
+                    $myarray[$j]["days_to_expiration"] = "<span class='bold-text'>Déjà expirée</span>";
                     $bgcolor_class = " bg-danger"; // change cell background to light red via bootstrap
                 }
 
                 $table->add_row(array(
-                    $servers[$i]['name'],
-                    $servers[$i]['label'],
-                    $key,
-                    $myarray[$j]['expiration_date'],
-                    $myarray[$j]['days_to_expiration'],
-                    $myarray[$j]['num_licenses']
+                    h($servers[$i]['name']),
+                    h($servers[$i]['label']),
+                    h($key),
+                    h($myarray[$j]['expiration_date']),
+                    $myarray[$j]['days_to_expiration'],  // number or trusted HTML
+                    h($myarray[$j]['num_licenses'])
                 ));
 
                 $table->update_cell(($table->get_rows_count()-1), 1, array('class'=>"center-text"));
@@ -84,14 +88,14 @@ $table_html = $table->get_html();
 
 // Message body for either browser view or email.
 $message = <<<HTML
-These {$warn_count} licenses will expire within {$lead_time} days.
-Licenses will expire at 23:59 on the day of expiration.
+{$warn_count} licence(s) expirent dans les {$lead_time} jours.
+Une licence expire à 23 h 59 le jour indiqué.
 <p>
 {$table_html}
 HTML;
 
-// More reliable check to determine if we're running on CLI than php_sapi_name()
-if (empty(preg_grep("/^HTTP_/", array_keys($_SERVER)))) {
+// Request headers can be omitted by a client, so only the SAPI is reliable.
+if (PHP_SAPI === "cli") {
     
     $opts = getopt('dt',['debug','test']);
     foreach( array_keys($opts) as $opt ){
@@ -149,7 +153,7 @@ function send_email($message) {
     }
     $mail->SMTPAuth  = true;
     $mail->Host      = $smtp_host;
-    $mail->Port      = $smtp_port;
+    if (!empty($smtp_port)) $mail->Port = (int) $smtp_port;
     $mail->Username  = $smtp_login;
     $mail->Password  = $smtp_password;
 
@@ -174,9 +178,10 @@ function send_email($message) {
     $mail->setFrom($reply_address, 'phpLicenseWatcher');
     $mail->addReplyTo($reply_address);
     $mail->addAddress($notify_address);
+    $mail->CharSet = PHPMailer::CHARSET_UTF8;
     $mail->isHTML(true);
 
-    $mail->Subject = "ALERT: License expiration within {$lead_time} days";
+    $mail->Subject = "ALERTE : licences expirant sous {$lead_time} jours";
     $mail->Body    = $message;
 
     if (!$mail->send()) {
@@ -189,7 +194,7 @@ function send_email($message) {
 
 function print_view($message) {
     print_header();
-    print "<h1>License Alert</h1>\n";
+    print "<h1>Alertes d'expiration</h1>\n";
     print $message;
     print_footer();
 }

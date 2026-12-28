@@ -2,12 +2,20 @@
 require_once __DIR__ . "/../../code/tools.php";
 require_once __DIR__ . "/../../code/common.php";
 require_once __DIR__ . "/../../code/lmtools.php";
+require_once __DIR__ . "/../../code/ui.php";
+
+require_cli();
 
 db_connect($db);
-$servers = db_get_servers($db, array('name', 'license_manager', 'lm_default_usage_reporting'));
+$servers = db_get_servers($db, array('id', 'name', 'license_manager', 'lm_default_usage_reporting'));
 update_servers($db, $servers);
 update_licenses($db, $servers);
 $db->close();
+
+// Expiration dates shown by the overview and expiration pages.
+if (!write_expiration_cache($servers)) {
+    fwrite(STDERR, "Expiration cache not written: check \$cache_dir in config.php and its permissions.\n");
+}
 exit;
 
 /**
@@ -19,8 +27,9 @@ exit;
  * @param &$db DB connection object.
  * @param $servers active servers list array.
  */
-function update_servers(&$db, $servers) {
+function update_servers(&$db, &$servers) {
     $update_data = array();
+    $name = array();
     $lmtools = new lmtools();
     foreach ($servers as $index => $server) {
         // Retrieve server details from lmtools.php object.
@@ -38,13 +47,14 @@ function update_servers(&$db, $servers) {
             $server_version[$index] = $matches['server_version'];
         }
 
-        // This can override $status[$index] is UP.
         if ($pattern === "server_vendor_down") {
             $status[$index] = SERVER_VENDOR_DOWN;
+            $server_version[$index] = $matches['server_version'] ?? "";
         }
 
-        // Servers that are not SERVER_UP are discarded so they are not checked for license info, later.
-        if ($status[$index] !== SERVER_UP) {
+        // Servers that are down are discarded so they are not checked for license info, later.
+        // With a vendor daemon down, other vendors of the same server may still answer.
+        if ($status[$index] === SERVER_DOWN) {
             unset ($servers[$index]);
         }
     }
@@ -209,7 +219,8 @@ function db_cleanup(&$db, &$queries, $reset_autocommit) {
     foreach (array("features", "licenses") as $table) {
         $result = $db->query("SELECT max(id)+1 FROM `{$table}`;", MYSQLI_STORE_RESULT);
         $max_id = $result->fetch_row()[0];
-        if (ctype_digit($max_id)) {
+        if ($max_id !== null) {
+            $max_id = (int) $max_id;
             $db->query("ALTER TABLE `{$table}` AUTO_INCREMENT = {$max_id};");
         } else {
             $table = ucfirst($table);

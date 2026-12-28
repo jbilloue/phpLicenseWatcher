@@ -1,0 +1,5 @@
+.git
+code/vendor
+logs
+config.php
+docker/.env

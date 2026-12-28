@@ -1,6 +1,8 @@
 <?php
 
 require_once __DIR__ . "/init.php";
+require_once __DIR__ . "/security.php";
+require_once __DIR__ . "/ui.php";
 
 // Load local config.
 if (is_readable(__DIR__ . "/../config.php")) {
@@ -8,8 +10,8 @@ if (is_readable(__DIR__ . "/../config.php")) {
 } else {
     print_header();
     print <<< HTML
-<h1>Missing Component</h1>
-<p>Configuration file <code>config.php</code> could not be read.  Please notify your system administrator.
+<h1>Composant manquant</h1>
+<p>Le fichier de configuration <code>config.php</code> est illisible.  Prévenez l'administrateur.
 HTML;
     print_footer();
     exit;
@@ -35,7 +37,11 @@ if (isset($lmutil_loc) && !isset($lmutil_binary)) {
 // Common functions
 /** Print HTML header */
 function print_header() {
-    print file_get_contents(__DIR__ . '/header.html');
+    send_security_headers();
+    $header = file_get_contents(__DIR__ . '/header.html');
+    // Admin pages have a session: expose its CSRF token to AJAX requests.
+    $csrf = session_status() === PHP_SESSION_ACTIVE ? h(csrf_token()) : "";
+    print str_replace(array("%CSRF_TOKEN%", "%NAV%", "%VERSION%"), array($csrf, get_nav_html(), UI_VERSION), $header);
 }
 
 /** Print HTML footer */
@@ -43,11 +49,9 @@ function print_footer() {
     print file_get_contents(__DIR__ . '/footer.html');
 }
 
-/** apply trim() to entirety of superglobal $_POST */
+/** apply trim() to entirety of superglobal $_POST.  Non string values are dropped. */
 function clean_post() {
-    $_POST = array_map('trim', $_POST);
-    // Prevent XSS
-    $_POST = array_map('htmlspecialchars', $_POST);
+    $_POST = array_map('trim', array_filter($_POST, 'is_string'));
 }
 
 /**
@@ -75,8 +79,14 @@ function db_connect(&$db) {
         $db = new mysqli("p:{$db_hostname}", $db_username, $db_password, $db_database);
         $db->set_charset("utf8mb4");
     } catch (mysqli_sql_exception $e) {
-        error_log($e);
-        die("DB Connection Error: {$e->getMessage()}");
+        // Details go to the server log only.
+        error_log("DB Connection Error: {$e->getMessage()}");
+        if (PHP_SAPI === "cli") {
+            fwrite(STDERR, "DB Connection Error.  See the PHP error log.\n");
+            exit(1);
+        }
+        http_response_code(500);
+        die("DB Connection Error.");
     }
 }
 
@@ -140,11 +150,11 @@ function db_get_servers(object &$db, array $cols=array(), array $ids=array(), st
     if (empty($ids)) {
         $ids_queried = "";  // so that query is "WHERE `is_active`=?"
     } else {
-        // Remove IDs that are not numeric.
-        $ids = array_filter($ids, 'ctype_digit');
+        // Keep valid integer IDs only.
+        $ids = array_filter(array_map('positive_int', $ids));
 
-        // Ensure IDs are ints.
-        $ids = array_map('intval', $ids);
+        // Asking for invalid IDs only must not return every server.
+        if (empty($ids)) return array();
 
         // Build something like "`id` IN (2, 3, 5, 8) AND" so that query says
         // "WHERE `id` IN (2, 3, 5, 8) AND `is_active`=1"
@@ -186,10 +196,11 @@ function get_alert_html($msg, $lvl="info") {
         break;
     }
 
+    // $msg is trusted HTML: callers must escape any variable part of it.
     return <<<HTML
     <div class='alert {$class} alert-dismissible' role='alert'>
         {$msg}
-        <button type='button' class='close' data-dismiss='alert' aria-label='Close'>
+        <button type='button' class='close' aria-label='Fermer'>
             <span aria-hidden='true'>&times;</span>
         </button>
     </div>
@@ -199,7 +210,7 @@ function get_alert_html($msg, $lvl="info") {
 
 function get_not_polled_notice() {
     return get_alert_html(
-        "No servers have been polled. Make sure that license_util.php, licence_cache.php, and license_alert.php are setup on a cron schedule.",
+        "Aucun serveur n'a encore été interrogé. Vérifiez que license_util.php, license_cache.php et license_alert.php sont planifiés (cron ou tâches planifiées).",
         "info"
     );
 }
@@ -209,25 +220,11 @@ function get_not_polled_notice() {
  *
  * @param string $data Ajax response data
  */
-function ajax_send_data($data, $mime='plain/text') {
-    header("Content-Type: {$mime}");
+function ajax_send_data($data, $mime='text/plain') {
+    send_security_headers();
+    header("Content-Type: {$mime}; charset=utf-8");
     print $data;
 } // END function ajax_send_data()
-
-/**
- * Debug helper function to print preformatted SQL code to browser.
- *
- * This is extremely similar to print_var().  Possibly remove this function in the future.
- *
- * @param string $sql SQL code to be shown in browser.
- */
-function print_sql ($sql) {
-    global $debug; // from config.php
-    if (isset($debug) && $debug == 1) {
-        $code = print_r($sql, true);
-        print "<p><span class='red-text'>Executing SQL: </span><pre>{$code}</pre>\n";
-    }
-}
 
 /**
  * Debug helper function to print preformatted var_export() to browser
@@ -269,14 +266,14 @@ function log_var($var, $label="0") {
  */
 function format_server_names($server_name){
     //Detect Server Triad and format
-    if( strpos($server_name, ',')  ){
-        $servers = explode(',',$server_name);
-        $server_html = implode( '<br/>', $servers);   
-    }else{
-        $server_html = $server_name;
-    }
+    return implode('<br/>', array_map('h', explode(',', (string) $server_name)));
+}
 
-    return $server_html;
+/** Format a DB datetime for display.  Empty when never updated. */
+function format_datetime($datetime) : string {
+    if (empty($datetime)) return "";
+    $date = date_create($datetime);
+    return $date === false ? "" : date_format($date, "d/m/Y H:i");
 }
 
 /**

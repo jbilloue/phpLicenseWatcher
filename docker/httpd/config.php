@@ -15,8 +15,15 @@ $cache_lifetime=7200;
 // $do_not_reply_address is filled in the reply field.
 // License alert emails are disabled when either is left blank.
 // Licenses expiring within $lead_time (in days) are included in the alerts.
+$smtp_host="";
+$smtp_login="";
+$smtp_password="";
+$smtp_tls="";
+$smtp_port="";
 $notify_address="";
-$do_not_reply_address="";
+$reply_address="";
+$send_email_notifications=0;
+$smtp_debug=false;
 $lead_time=30;
 
 // $disable_autorefresh, when set to 1, will halt automatic refresh of certain
@@ -26,10 +33,10 @@ $disable_autorefresh=0;
 $collection_interval=15;
 
 // Database information.  Note that only the mysqli driver is suppoprted.
-// Docker: Please set $db_password.  Do not change other values.
+// Docker: the password comes from DB_PASSWORD (see docker-compose.yml).
 $db_hostname="mariadb";
 $db_username="lmutilmon";
-$db_password="";
+$db_password=is_readable("/run/phplw/db_password") ? file_get_contents("/run/phplw/db_password") : "";
 $db_database="licenses";
 
 // IMPORTANT: Change this to 0 when used in production!

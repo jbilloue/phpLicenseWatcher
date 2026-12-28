@@ -3,7 +3,7 @@ require_once __DIR__ . "/../code/common.php";
 require_once __DIR__ . "/../code/html_table.php";
 
 $table = new html_table(['class' => "table alt-rows-bgcolor"]);
-$heading = ["Feature", "Server Name", "Server Label"];
+$heading = ["Fonctionnalité", "Nom du serveur", "Libellé du serveur"];
 $table->add_row($heading, [], "th");
 
 $sql = <<<SQL
@@ -19,7 +19,7 @@ SQL;
 db_connect($db);
 $result = $db->query($sql);
 if (!$result) {
-    die ($db->error);
+    deny_request(500, "DB Error.");
 }
 
 // Build a list of licenses to display in view.
@@ -29,28 +29,30 @@ if (!$result) {
 // $row[3] = server label
 while ($row = $result->fetch_row()) {
     $license_id = $row[0];
-    $feature = $row[1];
-    $server_name = $row[2];
-    $server_label = $row[3];
+    $feature = h($row[1]);
+    $server_name = h($row[2]);
+    $server_label = h($row[3]);
 
     $link = "<a href='monitor_detail.php?license={$license_id}'>{$feature}</a>";
     $html_row = [$link, $server_name, $server_label];
-    $table->add_row($html_row);
+    $table->add_row($html_row, ['class' => 'group']);
 }
 
 $result->free();
 $db->close();
 
 // Print View
+$interval = h($collection_interval ?? "");
 print_header();
 
 print <<< HTML
-<h1>License Usage Monitoring</h1>
+<h1>Utilisation des licences</h1>
 
 <hr/>
-<p>The following links will show usage graphs for different licenses.  Data is being collected every {$collection_interval} minutes.
-<p>A feature can be associated with more than one server, and each pairing is a separately tracked license.
-{$table->get_html()}
+<p>Cliquez sur une fonctionnalité pour voir ses courbes d'utilisation.  Les données sont collectées toutes les {$interval} minutes.
+<p>Une fonctionnalité présente sur plusieurs serveurs est suivie séparément pour chacun.
+<p><label>Filtrer <input type="search" data-filter="#usage table" placeholder="fonctionnalité ou serveur"></label>
+<div class="table-wrap" id="usage">{$table->get_html()}</div>
 HTML;
 
 print_footer();

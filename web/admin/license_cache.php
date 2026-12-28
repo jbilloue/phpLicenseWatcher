@@ -2,6 +2,8 @@
 require_once __DIR__ . "/../../code/common.php";
 require_once __DIR__ . "/../../code/lmtools.php";
 
+require_cli();
+
 db_connect($db);
 
 $sql = <<<SQL

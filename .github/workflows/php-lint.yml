@@ -18,7 +18,8 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.1' # Specify your required PHP version
+          php-version: '8.4'
       - name: Run PHP Lint
         run: |
-          find . -name '*.php' -print0 | xargs -0 -n1 -P4 php -l
+          find . -name '*.php' -not -path './code/vendor/*' -print0 | xargs -0 -n1 -P4 php -d error_reporting=E_ALL -d display_errors=1 -l | tee lint.log
+          ! grep -E 'Deprecated|Warning' lint.log

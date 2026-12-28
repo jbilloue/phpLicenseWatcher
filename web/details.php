@@ -5,38 +5,44 @@ require_once __DIR__ . "/../code/tools.php";
 require_once __DIR__ . "/../code/html_table.php";
 require_once __DIR__ . "/../code/lmtools.php";
 
-if (isset($_GET['refresh']) && $_GET['refresh'] > 0 && ! $disable_autorefresh) {
-    echo('<meta http-equiv="refresh" content="' . intval($_GET['refresh']) . '"/>');
+$refresh = positive_int(input_string($_GET, 'refresh'));
+if ($refresh !== null && empty($disable_autorefresh)) {
+    // Refresh no more than every 30 seconds: each load queries the license server.
+    echo('<meta http-equiv="refresh" content="' . max(30, $refresh) . '"/>');
 }
 
 // This is a hack so we can support both specifying multiple servers as comma
 // separated arguments or multiple_servers array.
-if ( isset($_GET['multiple_servers']) ) {
+if (isset($_GET['multiple_servers']) && is_array($_GET['multiple_servers'])) {
     $ids = $_GET['multiple_servers'];
 } else {
-    $ids = preg_replace("/[^0-9,]+/", "", htmlspecialchars($_GET['server']));
-    $ids = explode(",", $ids);
+    $ids = explode(",", input_string($_GET, 'server'));
 }
+
+$ids = array_filter(array_map('positive_int', $ids));
+if (empty($ids)) deny_request(400, "Missing or invalid server.");
 
 db_connect($db);
 $servers = db_get_servers($db, array('name', 'label', 'id', 'lm_default_usage_reporting', 'license_manager'), $ids);
 $db->close();
 $html_body = ""; // To be filled by the process function called below.
 
-switch($_GET['listing']) {
-case 0:
+if (empty($servers)) deny_request(404, "Unknown server.");
+
+switch(input_string($_GET, 'listing')) {
+case "0":
     list_licenses_in_use($servers, $html_body);
     break;
-case 1:
+case "1":
     list_features_and_expirations($servers, $html_body);
     break;
 default:
-    return null;
+    deny_request(400, "Invalid listing.");
 }
 
 // Show view.
 print_header();
-print "<h1>Licenses in Detail</h1><hr>";
+print "<div class='toolbar'><h1>Détail des licences</h1><label>Filtrer <input type='search' data-filter='table.filterable' placeholder='fonctionnalité, utilisateur, poste'></label></div>";
 print $html_body;
 print_footer();
 exit;
@@ -50,25 +56,25 @@ function list_features_and_expirations($servers, &$html_body) {
     unset ($servers);
 
     $html_body .= <<<HTML
-    <p>This is a list of licenses (features) available on this particular license server.
-    If there are multiple entries under "Expiration dates" it means there are different entries for the same license.
-    If expiration is in yellow, it means expiration is within {$lead_time} days.  Red indicates expired licenses.</p>
+    <p>Licences (fonctionnalités) disponibles sur ce serveur.
+    Une ligne en orange signale une expiration sous {$lead_time} jours, en rouge une licence expirée.</p>
     HTML;
 
     $today = mktime(0,0,0,date("m"),date("d"),date("Y"));
 
     // Create a new table object
-    $table = new html_table(array('class'=>"table"));
+    $table = new html_table(array('class'=>"table filterable"));
 
     // First row should be the name of the license server and it's description
-    $colHeaders = array("Server: {$server['name']} ( {$server['label']} )");
+    $colHeaders = array("Serveur : " . h($server['name']) . " (" . h($server['label']) . ")");
     $table->add_row($colHeaders, array(), "th");
     $table->update_cell(0, 0, array('colspan'=>"4"));
 
+    $expiration_array = array();
     build_license_expiration_array($server, $expiration_array);
 
     // Define a table header
-    $colHeaders = array("Feature", "Vendor Daemon", "Total licenses", "Number licenses, Days to expiration, Date of expiration");
+    $colHeaders = array("Fonctionnalité", "Démon vendeur", "Total", "Nombre de licences et expiration");
     $table->add_row($colHeaders, array(), "th");
 
     // We should have gotten an array with features
@@ -81,12 +87,14 @@ function list_features_and_expirations($servers, &$html_body) {
             // this is since you can have licenses with different expiration
             $total_licenses += (int) ($feature_array[$p]["num_licenses"]);
             $row_attributes = array();
+            $expiration_date = h($feature_array[$p]['expiration_date']);
+            $num_licenses = h($feature_array[$p]['num_licenses']);
             if ($feature_array[$p]['expiration_date'] === "permanent") {
-                $license_msg = "{$feature_array[$p]['num_licenses']} license(s) are permanent.";
+                $license_msg = "{$num_licenses} licence(s) permanente(s).";
             } else {
                 $license_msg = <<<MSG
-                {$feature_array[$p]['num_licenses']} license(s) expire(s) in {$feature_array[$p]['days_to_expiration']} day(s).
-                Date of expiration: {$feature_array[$p]['expiration_date']}.
+                {$num_licenses} licence(s) : expiration dans {$feature_array[$p]['days_to_expiration']} jour(s),
+                le {$expiration_date}.
                 MSG;
 
                 // Set row class if license is close to the expiration date.
@@ -97,14 +105,15 @@ function list_features_and_expirations($servers, &$html_body) {
                     $row_attributes['class'] = "danger"; //bootstrap class
                     $days_expired = abs($feature_array[$p]['days_to_expiration']);
                     $license_msg = <<<MSG
-                    {$feature_array[$p]['num_licenses']} license(s) have expired {$days_expired} day(s) ago.
-                    Date of expiration: {$feature_array[$p]['expiration_date']}.
+                    {$num_licenses} licence(s) expirée(s) depuis {$days_expired} jour(s),
+                    le {$expiration_date}.
                     MSG;
                 }
             }
         }
 
-        $table->add_row(array($key, $feature_array[0]["vendor_daemon"], $total_licenses, $license_msg), $row_attributes);
+        $row_attributes['class'] = trim("group " . ($row_attributes['class'] ?? ""));
+        $table->add_row(array(h($key), h($feature_array[0]["vendor_daemon"]), $total_licenses, $license_msg), $row_attributes);
         $table->update_cell(($table->get_rows_count()-1), 1, array('style'=>"text-align:center;"));
     }
 
@@ -130,13 +139,16 @@ function list_licenses_in_use($servers, &$html_body) {
         $license_details_show_computer = Visibility::Show;
     }   
     
-    $html_body .= "<p>Following is the list of licenses currently being used.";
+    $html_body .= "<p>Licences actuellement utilisées.";
 
     // If person is filtering for certain features
-    if ( isset($_GET['filter_feature']) ) {
-        $html_body .= "<p>You are currently filtering these features: <span style='color: blue;'>";
-        foreach ( $_GET['filter_feature'] as $key ) {
-            $html_body .= "(" . str_replace(":","", $key) . ") ";
+    $filter_feature = isset($_GET['filter_feature'])
+        ? array_filter((array) $_GET['filter_feature'], 'is_string')
+        : null;
+    if ($filter_feature !== null) {
+        $html_body .= "<p>Affichage limité aux fonctionnalités : <span class='bold-text'>";
+        foreach ($filter_feature as $key) {
+            $html_body .= "(" . h(str_replace(":","", $key)) . ") ";
         }
 
         $html_body .= "</span>";
@@ -162,6 +174,10 @@ function list_licenses_in_use($servers, &$html_body) {
     // Loop through the available servers
     foreach ($servers as $server) {
         $used_licenses = lmtools::get_license_usage_array($server['license_manager'], $server['name'], 2);
+        if (!is_array($used_licenses)) {
+            $html_body .= get_alert_html("Impossible d'interroger " . h($server['name']) . " (" . h($server['label']) . ")", "failure");
+            continue;
+        }
         
         
         if (!array_key_exists('force_show_all', $_GET) ){
@@ -175,7 +191,7 @@ function list_licenses_in_use($servers, &$html_body) {
         
         if (empty($used_licenses)) {
             // when $used_licenses is empty, no licenses are in use
-            $html_body .= get_alert_html("No licenses are currently being used on {$server['name']} ({$server['label']})", "info");
+            $html_body .= get_alert_html("Aucune licence utilisée actuellement sur " . h($server['name']) . " (" . h($server['label']) . ")", "info");
         } else {
             usort($used_licenses, function($a, $b) {
                 return strcasecmp($a['feature_name'], $b['feature_name']);
@@ -188,34 +204,36 @@ function list_licenses_in_use($servers, &$html_body) {
 
         // This table shows a color guide
         $color_guide = new html_table(array('class'=>"table", 'aria-hidden'=>"true"));
-        $col_headers = array("Row Color Guide");
+        $col_headers = array("Légende des couleurs");
         $color_guide->add_row($col_headers, array(), "th");
         $color_guide->update_cell(0, 0, array('colspan'=>"3"));
         $table_row = array(
-            "<div class='color-box alt-odd-blue-bgcolor'></div> / <div class='color-box alt-even-blue-bgcolor'></div> License In Use",
-            "<div class='color-box alt-odd-yellow-bgcolor'></div> / <div class='color-box alt-even-yellow-bgcolor'></div> License Reserved, Not In Use",
-            "<div class='color-box'></div> / <div class='color-box alt-bgcolor'></div> License Not Reserved, Not In Use"
+            "<div class='color-box alt-odd-blue-bgcolor'></div> / <div class='color-box alt-even-blue-bgcolor'></div> Licence utilisée",
+            "<div class='color-box alt-odd-yellow-bgcolor'></div> / <div class='color-box alt-even-yellow-bgcolor'></div> Licence réservée, non utilisée",
+            "<div class='color-box'></div> / <div class='color-box alt-bgcolor'></div> Licence libre"
         );
         $color_guide->add_row($table_row, array(), "td");
         $html_body .= $color_guide->get_html();
 
         // Create a new table
-        $table = new html_table(array('class'=>"table"));
+        $table = new html_table(array('class'=>"table filterable"));
 
         // Show a banner with the name of the port@server plus description
-        $col_headers = array("Server: {$server['name']} ({$server['label']})");
+        $col_headers = array("Serveur : " . h($server['name']) . " (" . h($server['label']) . ")");
         $table->add_row($col_headers, array(), "th");
         $table->update_cell(0, 0, array('colspan'=>"4"));
 
-        $col_headers = array("Feature", "# Cur. Avail", "Details", "Time Checked Out");
+        $col_headers = array("Fonctionnalité", "Disponibles", "Détails", "Durée d'emprunt");
         $table->add_row($col_headers, array(), "th");
 
         foreach(array_merge($used_licenses, $unused_licenses) as $i => $license) {
-            if (!array_key_exists('filter_feature', $_GET) || in_array($license['feature_name'], $_GET['filter_feature'])) {
+            if ($filter_feature === null || in_array($license['feature_name'], $filter_feature, true)) {
                 // Get license ID of server/feature.  We do not get this from lmtools object.
                 $license_id_query->bind_param("si", $license['feature_name'], $server['id']);
                 $license_id_query->execute();
+                $license_id = null;  // Don't keep the previous feature's ID.
                 $license_id_query->fetch();
+                $license_id_query->free_result();
                 // $license_id now has a license ID number for this feature name and server ID
 
                 $graph_url = "monitor_detail.php?license={$license_id}";
@@ -232,13 +250,13 @@ function list_licenses_in_use($servers, &$html_body) {
                     : 0;
 
                 $licenses_available = $license['num_licenses'] !== "uncounted" && $licenses_used !== "uncounted"
-                    ? $license['num_licenses'] - $licenses_used
+                    ? (int) $license['num_licenses'] - (int) $licenses_used
                     : "uncounted";
 
-                $license_info = "Total of {$license['num_licenses']} licenses, {$licenses_used} currently in use, ";
-                $license_info .= array_key_exists('num_queued', $license) ? "{$license['num_queued']} queued, " : "";
-                $license_info .= $licenses_reserved > 0 ? "{$license['num_reservations']} reserved, " : "";
-                $license_info .= "<br><span class='bold-text'>{$licenses_available} available</span><br><a href='{$graph_url}'>Historical Usage</a>";
+                $license_info = "{$license['num_licenses']} licences au total, {$licenses_used} utilisées, ";
+                $license_info .= array_key_exists('num_queued', $license) ? "{$license['num_queued']} en attente, " : "";
+                $license_info .= $licenses_reserved > 0 ? "{$license['num_reservations']} réservées, " : "";
+                $license_info .= "<br><span class='bold-text'>{$licenses_available} disponibles</span><br><a href='{$graph_url}'>Historique</a>";
 
                 // Used licenses have a blue tinted background to differentiate from unused licenses.
                 if ($licenses_used > 0) {
@@ -249,7 +267,9 @@ function list_licenses_in_use($servers, &$html_body) {
                     $class = $i % 2 === 0 ? array('class'=>"alt-bgcolor") : array();
                 }
 
-                $table->add_row(array($license['feature_name'], $licenses_available, $license_info, ""), $class);
+                $head = $class;
+                $head['class'] = trim("group " . ($head['class'] ?? ""));
+                $table->add_row(array(h($license['feature_name']), $licenses_available, $license_info, ""), $head);
 
                 // Not all used features have checkout data.  Skip over those that don't.
                 if (array_key_exists('checkouts', $license) && is_countable($license['checkouts'])) {
@@ -262,48 +282,50 @@ function list_licenses_in_use($servers, &$html_body) {
                         $time_difference = get_readable_timespan($checkout['timespan']);
 
                         // Output the user line
+                        $html = "";
                         if($license_details_show_user != Visibility::Hide ){
-                            $html = "User: ".format_computer_name($checkout['user'])."<br>";
+                            $html .= "Utilisateur : ".h(format_user_name($checkout['user']))."<br>";
                         }
                         if($license_details_show_computer != Visibility::Hide ){
-                            $html .= "Computer: ".format_computer_name($checkout['host'])."<br>";
+                            $html .= "Poste : ".h(format_computer_name($checkout['host']))."<br>";
                         }
-                        $html .= "Licenses: {$checkout['num_licenses']}";
+                        $html .= "Licences : " . h($checkout['num_licenses']);
                         $table->add_row(array("", "", $html, $time_difference), $class);
                     } // END foreach ($license['checkouts'] as $checkout)
                 } // END if (array_key_exists('checkouts', $license) && is_countable($license['checkouts']))
 
                 if (array_key_exists('queued', $license) && is_countable($license['queued'])) {
                     foreach ($license['queued'] as $queued) {
+                        $html = "";
                         if( $license_details_show_user != Visibility::Hide ){
-                            $html = "User: ".format_user_name($queued['user'])."<br>";
+                            $html .= "Utilisateur : ".h(format_user_name($queued['user']))."<br>";
                         }
                         if( $license_details_show_computer != Visibility::Hide ){
-                            $html .= "Computer: ".format_computer_name($queued['host'])."<br>";
+                            $html .= "Poste : ".h(format_computer_name($queued['host']))."<br>";
                         }
-                        $html .= "Licenses queued: {$queued['num_queued']}";
+                        $html .= "Licences en attente : " . h($queued['num_queued']);
                         $table->add_row(array("", "", $html, ""), $class);
                     } // END foreach ($license['queued'] as $queued)
                 } // END if (array_key_exists('queued', $license) && is_countable($license['queued']))
 
                 if (array_key_exists('reservations', $license) && is_countable($license['reservations'])) {
                     foreach ($license['reservations'] as $reservation) {
-                        $html = "{$reservation['reserved_for']}<br>";
-                        $html .= "Tokens reserved: {$reservation['num_reserved']}";
+                        $html = h(format_reserved_for($reservation['reserved_for'])) . "<br>";
+                        $html .= "Jetons réservés : " . h($reservation['num_reserved']);
                         $table->add_row(array("", "", $html, ""), $class);
                     } // END foreach ($license['reservations'] as $reservation)
                 } // END if (array_key_exists('reservations', $license) && is_countable($license['reservations']))
             } // END if (!array_key_exists('filter_feature', $_GET) || in_array($license['feature_name'], $_GET['filter_feature']))
         } // END foreach(array_merge($used_licenses, $unused_licenses) as $i => $license)
 
-        // Cleanup DB connection.
-        $license_id_query->close();
-        $db->close();
-
         // Display the table
         $html_body .= $table->get_html();
 
     } // END foreach ($servers as $server)
+
+    // Cleanup DB connection.
+    $license_id_query->close();
+    $db->close();
 } // END function list_licenses_for_use()
 
 function get_features_and_licenses($server_id) {
@@ -335,11 +357,6 @@ function get_features_and_licenses($server_id) {
         $results[$i]['num_checkouts'] = "0";      // needed by function caller
         $results[$i]['num_queued'] = "0";         // needed by function caller
         $results[$i]['num_reservations'] = "0";   // needed by function caller
-    }
-
-    if (!empty($db->error_list)) {
-        $err_msg = htmlspecialchars($db->error);
-        return "DB Error: {$err_msg}.";
     }
 
     $query->close();
@@ -397,9 +414,22 @@ function format_user_name( $string ){
  * @return string
  */
 function format_obfuscate( $string ){
-    $new_string = base64_encode($string);
-    $new_string = preg_replace('/[^a-z0-9]/i', '', $new_string);
-    $new_string = strtoupper($new_string);
-    
-    return substr($new_string, 0, 8);
+    // Keyed hash: a plain encoding such as base64 could be reversed.
+    global $obfuscation_key, $db_password; // from config.php
+    $key = !empty($obfuscation_key) ? $obfuscation_key : "phplw|{$db_password}";
+
+    return strtoupper(substr(hash_hmac('sha256', (string) $string, $key), 0, 10));
+}
+
+/** Apply the visibility settings to a reservation, e.g. "USER jdoe". */
+function format_reserved_for($string) {
+    list($type, $name) = array_pad(explode(" ", (string) $string, 2), 2, "");
+    switch (strtoupper($type)) {
+    case "USER":
+        return "{$type} " . format_user_name($name);
+    case "HOST":
+        return "{$type} " . format_computer_name($name);
+    default:
+        return (string) $string;
+    }
 }

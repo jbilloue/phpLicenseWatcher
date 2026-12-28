@@ -34,46 +34,47 @@ STRING CONSTANTS
 
     static protected $tools__build_license_expiration_array = [
         'flexlm' => [
-            'cli'   => "%CLI_BINARY% lmcksum -c %CLI_SERVER%",
+            'cli'   => ["%CLI_BINARY%", "lmcksum", "-c", "%CLI_SERVER%"],
             'regex' => ["/(?:INCREMENT|FEATURE) (?<name>[^ ]+) (?<vendor_daemon>[^ ]+) [^ ]+ (?<expiration_date>[^ ]+) (?<num_licenses>[^ ]+)/i"]],
         'mathematica' => [
-            'cli'   => "%CLI_BINARY% %CLI_SERVER% -template " . __DIR__ . "/mathematica/tools__build_license_expiration_array.template",
+            'cli'   => ["%CLI_BINARY%", "%CLI_SERVER%", "-template", __DIR__ . "/mathematica/tools__build_license_expiration_array.template"],
             'regex' => ["/^(?<name>[^:]+):\s+(?<vendor_daemon>[^ ]+)\s+(?<expiration_date>[^ ]+)\s+(?<num_licenses>[^ ]+)\s*$/i"]]];
 
     static protected $license_cache = [
         'flexlm' => [
-            'cli'   => "%CLI_BINARY% lmstat -a -c %CLI_SERVER%",
+            'cli'   => ["%CLI_BINARY%", "lmstat", "-a", "-c", "%CLI_SERVER%"],
             'regex' => ["/^Users of (?<feature>[^ ]+):  \(Total of (?<num_licenses>\d+)/"]],
         'mathematica' => [
-            'cli'   => "%CLI_BINARY% %CLI_SERVER% -template " . __DIR__ . "/mathematica/license_cache.template",
+            'cli'   => ["%CLI_BINARY%", "%CLI_SERVER%", "-template", __DIR__ . "/mathematica/license_cache.template"],
             'regex' => ["/^(?<feature>[^:]+):\s+(?<num_licenses>\d+)\s*$/"]]];
 
     static protected $license_util__update_servers = [
         'flexlm' => [
-            'cli'   => "%CLI_BINARY% lmstat -c %CLI_SERVER%",
+            'cli'   => ["%CLI_BINARY%", "lmstat", "-c", "%CLI_SERVER%"],
             'regex' => [
-                'server_up'          => "/license server UP (?:\(MASTER\) )?(?<server_version>v\d+(?:\.\d+)+)$/im",
-                'server_vendor_down' => "/vendor daemon is down/im"]],
+                // Tested first: lmgrd still reports "UP" when a vendor daemon is down.
+                'server_vendor_down' => "/(?:license server UP (?:\(MASTER\) )?(?<server_version>v\d+(?:\.\d+)+)$.*?)?vendor daemon is down/ims",
+                'server_up'          => "/license server UP (?:\(MASTER\) )?(?<server_version>v\d+(?:\.\d+)+)$/im"]],
         'mathematica' => [
-            'cli'   => "%CLI_BINARY% %CLI_SERVER% -template " . __DIR__ . "/mathematica/license_util__update_servers.template",
+            'cli'   => ["%CLI_BINARY%", "%CLI_SERVER%", "-template", __DIR__ . "/mathematica/license_util__update_servers.template"],
             'regex' => [
                 'server_up' => "/^(?<server_version>v\d+(?:\.\d+)+)\s*$/"]]];
 
     static protected $license_util__update_licenses = [
         'flexlm' => [
-            'cli'   => "%CLI_BINARY% lmstat -a -c %CLI_SERVER%",
+            'cli'   => ["%CLI_BINARY%", "lmstat", "-a", "-c", "%CLI_SERVER%"],
             'regex' => [
                 'feature_and_counts' => "/^Users of (?<feature>[^ ]+):  (?:\(Total of \d+ licenses? issued;  Total of (?<licenses_used>\d+)|(?:\(Uncounted))/m",
                 'reservations'       => "/^ *(?<num_reservations>\d+) RESERVATIONs?/"]],
         'mathematica' => [
-            'cli'   => "%CLI_BINARY% %CLI_SERVER% -template " . __DIR__ . "/mathematica/license_util__update_licenses.template",
+            'cli'   => ["%CLI_BINARY%", "%CLI_SERVER%", "-template", __DIR__ . "/mathematica/license_util__update_licenses.template"],
             'regex' => [
                 'feature_and_counts' => "/^(?<feature>[^:]+):\s+(?<licenses_used>\d+)\s*$/",
                 'reservations'       => "/^TOKEN (?<num_reservations>TOKEN) TOKEN$/"]]];  // Doesn't really exist, but a not null and not matched placeholder is necessary.
 
     static protected $self__get_license_usage_array = [
         'flexlm' => [
-            'cli'   => "%CLI_BINARY% lmstat -a -c %CLI_SERVER%",
+            'cli'   => ["%CLI_BINARY%", "lmstat", "-a", "-c", "%CLI_SERVER%"],
             'regex' => [
                 'users_counted'   => "/^Users of (?<feature>[\w\- ]+):  \(Total of (?<total_licenses>\d+) licenses? issued;  Total of (?<used_licenses>\d+)/i",
                 'details'         => "/^ *(?<user>[^ ]+(?: [^ ]+)?) (?<host>[^ ]+) [^ ]+ \([^ ]+\) \([^ ]+ \d+\), start \w{3} (?<date>[0-9]{1,2}\/[0-9]{1,2}) (?<time>[0-9]{1,2}:[0-9]{2})(?:, (?<num_licenses>\d+) licenses)?/i",
@@ -81,7 +82,7 @@ STRING CONSTANTS
                 'users_uncounted' => "/^Users of (?<feature>[\w\- ]+):  \(Uncounted/i",
                 'reservations'    => "/ *(?<num_reservations>\d+) RESERVATIONs? for (?<reserved_for>[^ ]+ [^ ]+)/"]],
         'mathematica' => [
-            'cli'   => "%CLI_BINARY% %CLI_SERVER% -localtime -template " . __DIR__ . "/mathematica/details__list_licenses_in_use.template",
+            'cli'   => ["%CLI_BINARY%", "%CLI_SERVER%", "-localtime", "-template", __DIR__ . "/mathematica/details__list_licenses_in_use.template"],
             'regex' => [
                 'users_counted'   => "/^COUNTS (?<feature>[^:]+):\s+(?<used_licenses>\d+)\s+(?<total_licenses>\d+)\s*$/",
                 'details'         => "/^DETAILS (?<feature>[^:]+): (?<user>[^~]+)~(?<host>[^~]*)~(?<duration>\d+(?::\d+)+)\s*$/"]]];
@@ -129,6 +130,7 @@ Regex pattern "/(?:[a-z\d\-]+\.)+[a-z\-]{2,}/i" should well represent most FQDNs
             // Expected: $date will be 'month/date', $time will be 'hour:minutes'.
             $now = new DateTime("now");
             $dt = DateTime::createFromFormat("n/j G:i", "{$date} {$time}");
+            if ($dt === false) return $now->diff($now);
 
             // Year is not in the date string, and therefore API assumes it to
             // be "this year".  But at around Jan 1, it is possible that a
