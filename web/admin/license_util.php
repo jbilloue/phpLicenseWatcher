@@ -8,7 +8,13 @@ require_cli();
 
 db_connect($db);
 $servers = db_get_servers($db, array('id', 'name', 'license_manager', 'lm_default_usage_reporting'));
+$configured = count($servers);
 update_servers($db, $servers);
+if ($configured === 0) {
+    fwrite(STDOUT, "No active license server: add one in the administration pages.\n");
+} elseif (count($servers) === 0) {
+    fwrite(STDERR, "No license server answered: check the server names, the license manager binary and the firewall.\n");
+}
 update_licenses($db, $servers);
 $db->close();
 
@@ -219,12 +225,10 @@ function db_cleanup(&$db, &$queries, $reset_autocommit) {
     foreach (array("features", "licenses") as $table) {
         $result = $db->query("SELECT max(id)+1 FROM `{$table}`;", MYSQLI_STORE_RESULT);
         $max_id = $result->fetch_row()[0];
+        // An empty table (nothing collected yet) is not an error.
         if ($max_id !== null) {
             $max_id = (int) $max_id;
             $db->query("ALTER TABLE `{$table}` AUTO_INCREMENT = {$max_id};");
-        } else {
-            $table = ucfirst($table);
-            print_error_and_die($db, "Error: {$table} table has no records.  Is the license server reachable?");
         }
     }
 

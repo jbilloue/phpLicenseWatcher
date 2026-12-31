@@ -263,7 +263,7 @@ Le premier script contrôle l'installation sans rien modifier. Le second :
 
 Si `$collection_interval` n'est pas 10, ajoutez `-Interval N`.
 
-Lancez tout de suite les deux premières collectes :
+**Ajoutez d'abord au moins un serveur de licences** ([étape 9](#9-premiers-réglages-dans-linterface), point 1), puis lancez les premières collectes :
 
 ```powershell
 Start-ScheduledTask -TaskPath '\phpLicenseWatcher\' -TaskName Usage
@@ -307,7 +307,7 @@ icacls C:\phplw\cache /grant "*S-1-5-19:(OI)(CI)M"
 ## 9. Premiers réglages dans l'interface
 
 1. **Administration > Serveurs > Nouveau serveur** : nom au format `port@machine` (par exemple `27000@lic-serveur`), libellé, type (flexlm ou mathematica), « Serveur actif ».
-2. Lancez la tâche `Usage` (ou attendez 10 minutes), puis `Cache`, puis `Usage`.
+2. Lancez la tâche `Usage` (ou attendez 10 minutes), puis `Cache`, puis `Usage` (commandes à l'étape 8.1).
 3. **Administration > Fonctionnalités** : choisissez celles à afficher et à suivre.
 
 La **Vue d'ensemble** indique l'état de chaque serveur :
@@ -386,6 +386,8 @@ Supprimez ensuite `C:\wamp64\alias\phplw.conf` (et le bloc HTTPS dans `httpd-vho
 | Erreur de base de données | Port et mot de passe dans `config.php`, service MariaDB démarré |
 | `Access denied` pour `phplw` après une réinstallation | Le compte existait déjà et garde son ancien mot de passe : `ALTER USER 'phplw'@'localhost' IDENTIFIED BY '…';` (idem pour `'phplw'@'127.0.0.1'`) |
 | Tous les serveurs « Hors ligne » | Chemin de `lmutil.exe`, pare-feu du serveur de licences. Essai : `C:\phplw\lmtools\lmutil.exe lmstat -a -c 27000@lic-serveur` |
+| `No license server answered`, ou `Features table has no records` (ancienne version) | Serveur ajouté et actif (étape 9), nom au format `port@machine`, essai `lmutil.exe lmstat` ci-dessus |
+| Message `Xdebug: [Log Files] … could not be opened` | Sans effet sur la collecte |
 | « Données anciennes » | Planificateur de tâches et `C:\phplw\logs\license_util.log` |
 | Dates d'expiration absentes | Droit d'écriture sur `C:\phplw\cache` |
 | Courriel non envoyé | Essai de l'étape 10 avec `--debug` en plus de `--test` |

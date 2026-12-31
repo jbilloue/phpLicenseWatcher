@@ -18,7 +18,8 @@ if ((Test-Path $Log) -and (Get-Item $Log).Length -gt 5MB) {
     Move-Item -Path $Log -Destination "$Log.old" -Force
 }
 
-$output = & $Php -d display_errors=stderr $Script 2>&1 | ForEach-Object { "$_" }
+# Xdebug, enabled by WampServer, cannot write its log as LOCAL SERVICE.
+$output = & $Php -d xdebug.mode=off -d display_errors=stderr $Script 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 
 $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
