@@ -73,7 +73,7 @@ function main_form($alert=null) {
     print_header();
 
     print <<<HTML
-    <script src="/assets/js/features_admin_jquery.js"></script>
+    <script src="../assets/js/features_admin_jquery.js"></script>
     <h1>Fonctionnalités</h1>
     <p>Modifiez le nom, le libellé et les options d'une fonctionnalité, ou ajoutez-en une.
     {$alert_html}
@@ -98,7 +98,7 @@ function edit_form() {
         }
         // Provide delete button and handler script.
         $delete_button = "<button type='button' class='btn edit-form' id='delete-button'>Supprimer</button>";
-        $delete_button_handler = '<script src="/assets/js/features_edit_jquery.js"></script>';
+        $delete_button_handler = '<script src="../assets/js/features_edit_jquery.js"></script>';
         break;
     case $id === "new":
         $feature_details = array(

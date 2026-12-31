@@ -3,12 +3,12 @@
   Checks a WampServer installation before running phpLicenseWatcher.
   Read only: nothing is changed.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .\check-prerequisites.ps1 -PhpDir C:\wamp64\bin\php\php8.4.28
+  powershell -ExecutionPolicy Bypass -File .\check-prerequisites.ps1 -PhpDir C:\wamp64\bin\php\php8.4.29
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$PhpDir,
-    [string]$AppDir = 'C:\phplw\app'
+    [string]$AppDir = 'C:\wamp64\www\phplw'
 )
 
 $script:failed = 0

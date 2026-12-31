@@ -1,4 +1,7 @@
 // Behaviour shared by every page.  Served locally (no inline script: see CSP).
+
+// URL prefix of the application, e.g. "/phplw" or "".
+var phplwBase = $('meta[name="app-base"]').attr("content") || "";
 $.ajaxSetup({beforeSend: function(xhr, settings) {
     // Send the CSRF token with same-origin state changing requests only.
     if (settings.type !== "GET" && !this.crossDomain) {

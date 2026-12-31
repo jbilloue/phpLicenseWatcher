@@ -41,7 +41,7 @@ function print_header() {
     $header = file_get_contents(__DIR__ . '/header.html');
     // Admin pages have a session: expose its CSRF token to AJAX requests.
     $csrf = session_status() === PHP_SESSION_ACTIVE ? h(csrf_token()) : "";
-    print str_replace(array("%CSRF_TOKEN%", "%NAV%", "%VERSION%"), array($csrf, get_nav_html(), UI_VERSION), $header);
+    print str_replace(array("%CSRF_TOKEN%", "%NAV%", "%VERSION%", "%BASE%"), array($csrf, get_nav_html(), UI_VERSION, h(app_base())), $header);
 }
 
 /** Print HTML footer */

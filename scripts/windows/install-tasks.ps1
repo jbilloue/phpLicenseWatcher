@@ -4,7 +4,7 @@
   (replaces the Linux cron jobs).  Run from an elevated PowerShell.  Can be run
   again after an update: existing tasks are replaced.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .\install-tasks.ps1 -PhpDir C:\wamp64\bin\php\php8.4.28
+  powershell -ExecutionPolicy Bypass -File .\install-tasks.ps1 -PhpDir C:\wamp64\bin\php\php8.4.29
 .NOTES
   Accounts are given as SIDs so the script works on any Windows language:
   S-1-5-18 SYSTEM, S-1-5-32-544 Administrators, S-1-5-19 LOCAL SERVICE.
@@ -13,8 +13,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$PhpDir,
-    # Folder holding app\, lmtools\, cache\ and logs\.
-    [string]$Root = 'C:\phplw',
+    # The application, inside the WampServer www folder.
+    [string]$AppDir = 'C:\wamp64\www\phplw',
+    # Folder holding lmtools\, cache\ and logs\, outside the web server tree.
+    [string]$DataDir = 'C:\phplw',
     # Minutes between two collections: keep equal to $collection_interval.
     [ValidateRange(1, 60)][int]$Interval = 10,
     [switch]$SkipPermissions
@@ -22,23 +24,26 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $php = Join-Path $PhpDir 'php.exe'
-$app = Join-Path $Root 'app'
-$logs = Join-Path $Root 'logs'
+$app = $AppDir
+$logs = Join-Path $DataDir 'logs'
+$cache = Join-Path $DataDir 'cache'
 $runner = Join-Path $app 'scripts\windows\run-task.ps1'
 foreach ($path in $php, $runner, (Join-Path $app 'config.php')) {
     if (-not (Test-Path $path)) { throw "Not found: $path" }
 }
-New-Item -ItemType Directory -Force -Path $logs, (Join-Path $Root 'cache') | Out-Null
+New-Item -ItemType Directory -Force -Path $logs, $cache | Out-Null
 
 if (-not $SkipPermissions) {
-    # Folders created under C:\ are writable by every user by default.
-    icacls $Root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls failed on $Root" }
-    icacls $logs /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls failed on $logs" }
-    $cache = Join-Path $Root 'cache'
-    icacls $cache /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls failed on $cache" }
+    # Folders created under C:\ are writable by every user by default: anyone
+    # could then change code run by Apache, or read config.php.
+    foreach ($dir in $AppDir, $DataDir) {
+        icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on $dir" }
+    }
+    foreach ($dir in $logs, $cache) {
+        icacls $dir /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on $dir" }
+    }
 }
 
 $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount

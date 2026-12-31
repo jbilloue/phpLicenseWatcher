@@ -113,7 +113,7 @@ function main_form($alert=null) {
     print_header();
 
     print <<<HTML
-    <script src="/assets/js/servers_admin_jquery.js"></script>
+    <script src="../assets/js/servers_admin_jquery.js"></script>
     <h1>Serveurs</h1>
     <p>Modifiez le nom, le libellé ou l'activation d'un serveur, ou ajoutez-en un.<br>
     Les noms doivent être uniques, au format <code>port@domaine.tld</code>, <code>port@machine</code> ou <code>port@ipv4</code>.  Le port est facultatif mais non privilégié.  Plusieurs serveurs peuvent être indiqués avec <code>port@domain1.tld,port@domain2.tld,port@domain3.tld</code>.
@@ -197,7 +197,7 @@ function edit_form() {
             <button type='submit' class='btn btn-primary edit-form' name='submit_id' value='{$safe_id}'>Enregistrer</button>
             {$delete_button}
         </div>
-        <script src="/assets/js/servers_edit_jquery.js"></script>
+        <script src="../assets/js/servers_edit_jquery.js"></script>
     </form>
     HTML;
 

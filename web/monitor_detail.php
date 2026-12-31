@@ -23,6 +23,7 @@ foreach (array("day" => "Aujourd'hui", "week" => "7 derniers jours", "month" => 
 }
 
 $version = UI_VERSION;
+$base = h(app_base());
 print_header();
 print <<<HTML
 <h1>Courbes d'utilisation</h1>
@@ -30,8 +31,8 @@ print <<<HTML
 <span class="bold-text">Serveur :</span> {$server_name} {$server_label}</p>
 <p>Données collectées toutes les {$interval} minutes.  Voir aussi la <a href="overview_detail.php?license={$license_id}&amp;days=365">carte de chaleur</a> heure par heure.</p>
 {$charts}
-<script src='/assets/vendor/chart.umd.min.js'></script>
-<script src='/assets/js/charts.js?v={$version}'></script>
+<script src='{$base}/assets/vendor/chart.umd.min.js'></script>
+<script src='{$base}/assets/js/charts.js?v={$version}'></script>
 HTML;
 print_footer();
 ?>

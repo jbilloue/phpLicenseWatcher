@@ -5,7 +5,7 @@ $(function() {
         $('tr.selected').removeClass('selected');
         $row.addClass('selected');
         $('#chart-title').text($row.data('title') + ", dernières 24 h");
-        $('#chart-link').attr('href', '/monitor_detail.php?license=' + id);
+        $('#chart-link').attr('href', phplwBase + '/monitor_detail.php?license=' + id);
         $('#chart-panel').prop('hidden', false);
         drawUsageChart(document.getElementById('overview-chart'), id, 'day', Number($row.data('max')));
         try { sessionStorage.setItem('phplw_selected', id); } catch (e) {}

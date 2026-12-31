@@ -2,7 +2,7 @@
 var phplwCharts = {};
 
 function drawUsageChart(canvas, licenseId, range, max) {
-    $.getJSON('/graph_data.php', {license: licenseId, range: range}).done(function(data) {
+    $.getJSON(phplwBase + '/graph_data.php', {license: licenseId, range: range}).done(function(data) {
         var datasets = [{label: "Utilisées", data: data.values, borderColor: '#5aa7f0',
                          backgroundColor: 'rgba(90,167,240,0.15)', fill: true, pointRadius: 0,
                          pointHitRadius: 8, borderWidth: 2}];

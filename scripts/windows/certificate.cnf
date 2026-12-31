@@ -1,5 +1,5 @@
 # Self signed certificate request.  Replace licences.example.local (twice) by
-# the name users type in their browser.
+# the server name users type in their browser.
 [req]
 prompt             = no
 distinguished_name = dn

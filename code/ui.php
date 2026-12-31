@@ -2,7 +2,17 @@
 // Presentation helpers: navigation, server state pictograms and the data shown
 // by the overview and expiration pages.
 
-const UI_VERSION = "3";  // change to make browsers reload CSS and JS files
+const UI_VERSION = "4";  // change to make browsers reload CSS and JS files
+
+/**
+ * URL prefix of the application, without a trailing slash: "" when web/ is the
+ * root of the site, "/phplw" when served through an Apache alias.
+ */
+function app_base() : string {
+    $dir = str_replace("\\", "/", dirname((string) ($_SERVER['SCRIPT_NAME'] ?? "/index.php")));
+    if (substr($dir, -6) === "/admin") $dir = substr($dir, 0, -6);
+    return rtrim($dir, "/.");
+}
 
 /** Sidebar, with the current page highlighted. */
 function get_nav_html() : string {
@@ -25,7 +35,8 @@ function get_nav_html() : string {
             continue;
         }
 
-        $active = $current === $url ? " class='active' aria-current='page'" : "";
+        $url = h(app_base()) . $url;
+        $active = h($current) === $url ? " class='active' aria-current='page'" : "";
         $html .= "<a href='{$url}'{$active}>{$title}</a>\n";
     }
 

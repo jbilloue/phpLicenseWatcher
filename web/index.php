@@ -122,6 +122,7 @@ if ($rows === "") {
 
 $refresh = empty($disable_autorefresh) ? 120 : 0;
 $version = UI_VERSION;
+$base = h(app_base());
 
 print_header();
 print <<<HTML
@@ -138,8 +139,8 @@ print <<<HTML
     <div class='chart'><canvas id='overview-chart' role='img' aria-label="Courbe d'utilisation sur 24 heures"></canvas></div>
 </section>
 </div>
-<script src='/assets/vendor/chart.umd.min.js'></script>
-<script src='/assets/js/charts.js?v={$version}'></script>
-<script src='/assets/js/overview.js?v={$version}'></script>
+<script src='{$base}/assets/vendor/chart.umd.min.js'></script>
+<script src='{$base}/assets/js/charts.js?v={$version}'></script>
+<script src='{$base}/assets/js/overview.js?v={$version}'></script>
 HTML;
 print_footer();
