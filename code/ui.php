@@ -2,7 +2,7 @@
 // Presentation helpers: navigation, server state pictograms and the data shown
 // by the overview and expiration pages.
 
-const UI_VERSION = "4";  // change to make browsers reload CSS and JS files
+const UI_VERSION = "5";  // change to make browsers reload CSS and JS files
 
 /**
  * URL prefix of the application, without a trailing slash: "" when web/ is the
@@ -154,7 +154,7 @@ function write_expiration_cache(array $servers) : bool {
     }
 
     // Write then rename, so a page never reads a partial file.
-    $tmp = $file . "." . getmypid() . ".tmp";
+    $tmp = $file . "." . uniqid("", true) . ".tmp";
     if (@file_put_contents($tmp, json_encode($data, JSON_INVALID_UTF8_SUBSTITUTE)) === false) return false;
     if (!@rename($tmp, $file)) {
         @unlink($tmp);

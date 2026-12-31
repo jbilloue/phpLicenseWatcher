@@ -320,7 +320,7 @@ La **Vue d'ensemble** indique l'état de chaque serveur :
 | Rond gris avec « ? » | Pas encore interrogé |
 | Rond gris avec horloge | Données anciennes : la tâche `Usage` ne tourne plus |
 
-Les chiffres de cette page proviennent de la dernière collecte. La liste des utilisateurs d'un serveur (lien « Utilisateurs ») est interrogée en direct.
+Les chiffres de cette page proviennent de la dernière collecte. Le bouton **Interroger** d'un serveur lance immédiatement cette collecte pour lui seul (au plus une fois toutes les 15 secondes) ; il est accessible à toute personne autorisée à voir la page. La liste des utilisateurs d'un serveur (lien « Utilisateurs ») est interrogée en direct.
 
 Si le serveur de licences a un pare-feu, autorisez depuis ce serveur le port de `lmgrd` **et** celui du démon vendeur.
 

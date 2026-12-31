@@ -38,6 +38,8 @@ foreach ($servers as $server) {
         ? "<p><a href='details.php?listing=0&amp;server={$id}' aria-label='utilisateurs de {$label}'>Utilisateurs</a> · <a href='details.php?listing=1&amp;server={$id}' aria-label='expirations de {$label}'>Expirations</a></p>"
         : "";
 
+    $button = "<button type='button' class='btn poll' data-server='{$id}' aria-label='interroger {$label}'>Interroger</button>";
+
     $cards .= <<<HTML
     <section class='server-card {$state}'>
         {$icon}
@@ -47,6 +49,7 @@ foreach ($servers as $server) {
             <p>{$names}{$version}</p>
             <p>{$updated}</p>
             {$links}
+            <p>{$button} <span class='muted poll-result' data-server='{$id}' role='status'></span></p>
         </div>
     </section>
 
@@ -124,6 +127,7 @@ $refresh = empty($disable_autorefresh) ? 120 : 0;
 $version = UI_VERSION;
 $base = h(app_base());
 
+csrf_token(); // session needed by the query buttons
 print_header();
 print <<<HTML
 <div id='overview' data-refresh='{$refresh}'>
