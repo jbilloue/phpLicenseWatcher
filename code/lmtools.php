@@ -31,7 +31,11 @@ class lmtools extends lmtools_lib {
         foreach (lmtools_lib::LM_SUPPORTED as $supported) {
             global ${$supported['bin']}; // expected to be defined in config.php
             if (isset($supported['lm']) && isset(${$supported['bin']}) && is_executable(${$supported['bin']})) {
-                $this->lm_binaries[$supported['lm']] = ${$supported['bin']};
+                $binary = ${$supported['bin']};
+                // lmutil picks its command from the name it is started with and
+                // does not split it on "/": it then only prints its usage.
+                if (PHP_OS_FAMILY === "Windows") $binary = str_replace("/", "\\", $binary);
+                $this->lm_binaries[$supported['lm']] = $binary;
             }
         }
 

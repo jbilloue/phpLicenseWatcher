@@ -9,7 +9,7 @@
 $lmutil_binary="/usr/local/bin/lmutil";
 $monitorlm_binary="/usr/local/bin/monitorlm";
 // Windows: use forward slashes and keep the .exe extension, e.g.
-// $lmutil_binary="C:/phplw/lmtools/lmutil.exe";
+// $lmutil_binary='C:\phplw\lmtools\lmutil.exe';
 // $monitorlm_binary="C:/phplw/lmtools/monitorlm.exe";
 
 // $cache_dir specifies what directory is used to store/process cache files.

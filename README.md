@@ -143,11 +143,11 @@ Copy-Item C:\wamp64\www\phplw\sample-config.php C:\wamp64\www\phplw\config.php
 notepad C:\wamp64\www\phplw\config.php
 ```
 
-Modifiez ces lignes (barres obliques `/` dans les chemins) :
+Modifiez ces lignes. La ligne `$lmutil_binary` active doit être celle de Windows (le fichier d'exemple contient un chemin Linux) :
 
 ```php
-$lmutil_binary="C:/phplw/lmtools/lmutil.exe";
-$monitorlm_binary="C:/phplw/lmtools/monitorlm.exe";   // seulement pour Mathematica
+$lmutil_binary='C:\phplw\lmtools\lmutil.exe';
+$monitorlm_binary='C:\phplw\lmtools\monitorlm.exe';   // seulement pour Mathematica
 $cache_dir="C:/phplw/cache/";
 
 $db_hostname="127.0.0.1";          // "127.0.0.1:3307" si le port est 3307
@@ -385,7 +385,7 @@ Supprimez ensuite `C:\wamp64\alias\phplw.conf` (et le bloc HTTPS dans `httpd-vho
 | `403` sur l'administration | Fichier `phplw.htpasswd`, comptes listés dans `$admin_users` |
 | Erreur de base de données | Port et mot de passe dans `config.php`, service MariaDB démarré |
 | `Access denied` pour `phplw` après une réinstallation | Le compte existait déjà et garde son ancien mot de passe : `ALTER USER 'phplw'@'localhost' IDENTIFIED BY '…';` (idem pour `'phplw'@'127.0.0.1'`) |
-| Tous les serveurs « Hors ligne » | Chemin de `lmutil.exe`, pare-feu du serveur de licences. Essai : `C:\phplw\lmtools\lmutil.exe lmstat -a -c 27000@lic-serveur` |
+| Tous les serveurs « Hors ligne » | Chemin de `lmutil.exe` dans `config.php` (un chemin avec `/` faisait afficher l'aide de `lmutil` dans les versions précédentes), pare-feu du serveur de licences. Essai : `C:\phplw\lmtools\lmutil.exe lmstat -a -c 27000@lic-serveur` |
 | `No license server answered`, ou `Features table has no records` (ancienne version) | Serveur ajouté et actif (étape 9), nom au format `port@machine`, essai `lmutil.exe lmstat` ci-dessus |
 | Message `Xdebug: [Log Files] … could not be opened` | Sans effet sur la collecte |
 | « Données anciennes » | Planificateur de tâches et `C:\phplw\logs\license_util.log` |
